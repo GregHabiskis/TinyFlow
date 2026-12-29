@@ -1,0 +1,5 @@
+<resources>
+    <color name="bubble_edge">#44FFFFFF</color>
+    <color name="bubble_ink">#FFFFFFFF</color>
+    <color name="bubble_halo">#AF000000</color>
+</resources>

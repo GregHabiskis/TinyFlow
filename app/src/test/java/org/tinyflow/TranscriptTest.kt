@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package org.tinyflow
+
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.File
+import java.io.IOException
+import java.security.MessageDigest
+import java.util.zip.GZIPOutputStream
+
+class TranscriptTest {
+    @Test fun partialAndPauseNeverInsert() {
+        val text = Transcript()
+        text.accept("""[{"type":"partial","open":[{"text":"wrong"}]},{"type":"eou"}]""")
+        assertEquals("", text.toString())
+    }
+
+    @Test fun finalWordsKeepJoinsAndUnicode() {
+        val text = Transcript()
+        text.accept("""[{"type":"commit","words":[{"text":"Hello"},{"text":",","join":true}]}]""")
+        text.accept("""[{"type":"commit","words":[{"text":"বাংলা!"},{"text":"नमस्ते।"}]}]""")
+        assertEquals("Hello, বাংলা! नमस्ते।", text.toString())
+    }
+
+    @Test fun tinyParReplacesPreviousCommits() {
+        val text = Transcript()
+        text.accept("""[{"type":"commit","words":[{"text":"old"}]}]""")
+        text.accept("""[{"type":"replace","words":[{"text":"First."},{"text":"\n\n","join":true},{"text":"Second."}]}]""")
+        assertEquals("First.\n\nSecond.", text.toString())
+    }
+
+    @Test fun checksumFailureNeverPublishesAModel() {
+        val dir = java.nio.file.Files.createTempDirectory("tinyflow").toFile()
+        val archive = File(dir, "demo.gz")
+        val tmp = File(dir, "demo.part")
+        val dest = File(dir, "demo")
+        try {
+            GZIPOutputStream(archive.outputStream()).use { it.write("model".toByteArray()) }
+            val hash = MessageDigest.getInstance("SHA-256").digest(archive.readBytes())
+            assertThrows(IOException::class.java) { Models.unpack(archive, tmp, dest, hash, "invalid") }
+            assertFalse(dest.exists())
+            Models.unpack(archive, tmp, dest, hash, hash.joinToString("") { "%02x".format(it) })
+            assertEquals("model", dest.readText())
+            assertFalse(tmp.exists())
+        } finally {
+            archive.delete()
+            tmp.delete()
+            dest.delete()
+            dir.delete()
+        }
+    }
+}

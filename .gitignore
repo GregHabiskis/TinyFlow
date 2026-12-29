@@ -1,0 +1,41 @@
+# Gradle & Kotlin caches
+.gradle/
+.kotlin/
+**/build/
+.cxx/
+
+# Local environment & signing secrets
+local.properties
+keystore.properties
+.env
+.env.*
+*.jks
+*.keystore
+
+# Build outputs & profiling
+*.apk
+*.aab
+*.ap_
+*.dex
+*.hprof
+captures/
+
+# IDEs & editors
+.idea/
+.vscode/
+*.iml
+*.swp
+*~
+
+# OS metadata
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Runtime-downloaded ASR models & generated test audio
+*.tzf
+*.tzf.gz
+*.onnx*
+*.tpar*
+tinylid.bin*
+*.pcm

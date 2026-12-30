@@ -70,6 +70,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun toggle(on: Boolean) {
+        if (BuildConfig.SHORTCUTS_ONLY) return
         val service = Intent(this, MicService::class.java)
         if (!on) stopService(service)
         else try {
@@ -179,12 +180,14 @@ private fun Home(
                 Appearance(placement, tick) {
                     Surface(shape = RoundedCornerShape(20.dp)) {
                         Column {
-                            PreferenceSwitch("Snap to side", "Slide to the nearest edge after dragging", snap) {
-                                tick()
-                                snap = it
-                                placement.edit { putBoolean(FloatingBubble.SNAP, snap) }
+                            if (!BuildConfig.SHORTCUTS_ONLY) {
+                                PreferenceSwitch("Snap to side", "Slide to the nearest edge after dragging", snap) {
+                                    tick()
+                                    snap = it
+                                    placement.edit { putBoolean(FloatingBubble.SNAP, snap) }
+                                }
+                                HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = colors.background)
                             }
-                            HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = colors.background)
                             PreferenceSwitch("Dictation sounds", "Start, cancel and finish", sounds) {
                                 tick()
                                 sounds = it
@@ -204,30 +207,32 @@ private fun Home(
             }
             Column(Modifier.fillMaxWidth().verticalScroll(scroll)) {
                 Spacer(Modifier.height(6.dp))
-                Surface(shape = RoundedCornerShape(28.dp), color = Ink, contentColor = Paper) {
-                    Column(Modifier.fillMaxWidth()) {
-                        Row(Modifier.padding(start = 22.dp, top = 16.dp, end = 18.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text("Floating bubble", style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.SemiBold)
-                                Text(when {
-                                    snoozed -> "Snoozed · $minutes min left"
-                                    enabled -> "On · ${language.label}"
-                                    ready -> "Off · Ready to turn on"
-                                    else -> "Off · Finish setup below"
-                                }, color = Color(0xffc8cac0), style = MaterialTheme.typography.bodyMedium)
+                if (!BuildConfig.SHORTCUTS_ONLY) {
+                    Surface(shape = RoundedCornerShape(28.dp), color = Ink, contentColor = Paper) {
+                        Column(Modifier.fillMaxWidth()) {
+                            Row(Modifier.padding(start = 22.dp, top = 16.dp, end = 18.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Floating bubble", style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.SemiBold)
+                                    Text(when {
+                                        snoozed -> "Snoozed · $minutes min left"
+                                        enabled -> "On · ${language.label}"
+                                        ready -> "Off · Ready to turn on"
+                                        else -> "Off · Finish setup below"
+                                    }, color = Color(0xffc8cac0), style = MaterialTheme.typography.bodyMedium)
+                                }
+                                Switch(enabled, onCheckedChange = { tick(); toggle(it) }, enabled = ready || enabled,
+                                    colors = SwitchDefaults.colors(checkedTrackColor = Lime, checkedThumbColor = Ink,
+                                        uncheckedTrackColor = Color(0xff42443e), uncheckedThumbColor = Paper,
+                                        disabledUncheckedTrackColor = Color(0xff333530),
+                                        disabledUncheckedThumbColor = Color(0xff999b92)))
                             }
-                            Switch(enabled, onCheckedChange = { tick(); toggle(it) }, enabled = ready || enabled,
-                                colors = SwitchDefaults.colors(checkedTrackColor = Lime, checkedThumbColor = Ink,
-                                    uncheckedTrackColor = Color(0xff42443e), uncheckedThumbColor = Paper,
-                                    disabledUncheckedTrackColor = Color(0xff333530),
-                                    disabledUncheckedThumbColor = Color(0xff999b92)))
+                            WaveArt(enabled && !snoozed)
                         }
-                        WaveArt(enabled && !snoozed)
                     }
+                    Spacer(Modifier.height(12.dp))
                 }
-                Spacer(Modifier.height(12.dp))
                 Surface(shape = RoundedCornerShape(22.dp)) {
                     Column(Modifier.fillMaxWidth().padding(18.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -256,63 +261,87 @@ private fun Home(
                     }
                 }
                 Spacer(Modifier.height(22.dp))
-                Text(if (snoozed) "Bubble paused" else if (enabled) "Try dictation" else if (ready) "Ready to dictate" else "Set up TinyFlow", style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(8.dp))
-                Text(when {
-                    snoozed -> "The bubble will return automatically. Shake your phone to wake it on supported devices."
-                    enabled -> "Hold to talk. Release to insert or drag down to × to cancel. For hands-free recording, tap once or slide inward during a hold until you feel a tick, then release."
-                    ready -> "Use your usual keyboard. Hold the bubble to talk or tap once for hands-free dictation."
-                    else -> "Choose a language and allow access to dictate in your apps."
-                },
-                    color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
-                Spacer(Modifier.height(18.dp))
-                if (snoozed) {
-                    Button(onClick = { tick(); BubbleService.resumeBubble() }, Modifier.fillMaxWidth()) { Text("Resume now") }
-                } else if (!enabled) {
+                if (BuildConfig.SHORTCUTS_ONLY) {
+                    Text("Set up TinyFlow", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(8.dp))
+                    Text("Download a language and allow microphone access. Enable TinyFlow Voice Input to use a compatible keyboard's mic, or add TinyFlow to Quick Settings.",
+                        color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+                    Spacer(Modifier.height(18.dp))
                     Surface(shape = RoundedCornerShape(22.dp)) {
                         Column {
-                            PermissionRow(1, "Microphone", "Audio starts on touch. Drags discard it.", mic, "Allow") { tick(); allowMic() }
+                            PermissionRow(1, "Microphone", "Needed to record your voice", mic, "Allow") { tick(); allowMic() }
                             HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = colors.background, thickness = 2.dp)
-                            PermissionRow(2, "Accessibility", "Show the bubble and insert text", connected, "Set up") {
-                                tick()
-                                consent = true
-                            }
-                            HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = colors.background, thickness = 2.dp)
-                            PermissionRow(3, "Input Method", "Enable TinyFlow as an input method", voiceIme, "Set up") {
-                                tick()
-                                openKeyboardSettings()
+                            PermissionRow(2, "Input Method", "Enable TinyFlow as an input method", voiceIme, "Set up") {
+                                tick(); openKeyboardSettings()
                             }
                         }
                     }
-                    if (ready) {
-                        Spacer(Modifier.height(16.dp))
-                        Button(onClick = { tick(); toggle(true) }, Modifier.fillMaxWidth().heightIn(min = 54.dp)) {
-                            Text("Turn on bubble", fontSize = 16.sp)
-                        }
-                        Text("Optional notifications let you turn it off from the notification shade.",
-                            color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(top = 8.dp))
-                    }
-                } else {
-                    OutlinedTextField(value = draft, onValueChange = { draft = it }, minLines = 3,
-                        placeholder = { Text("Tap to open your keyboard") }, modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(20.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        TextButton(onClick = { tick(); draft = "" }, enabled = draft.isNotEmpty()) { Text("Clear") }
-                    }
-                    Text("Drag right away to move the bubble. Drop it on the sleep icon to snooze for 10 minutes.",
+                    Spacer(Modifier.height(16.dp))
+                    Text("Quick Settings", style = MaterialTheme.typography.titleMedium)
+                    Text("Open Quick Settings, edit your tiles, and add TinyFlow. Tap the tile to dictate, then paste your copied words.",
                         color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                }
-                Spacer(Modifier.height(16.dp))
-                recent?.let { text ->
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Last dictation", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                        TextButton(onClick = { tick(); copy(text) }) { Text("Copy") }
-                        TextButton(onClick = { tick(); BubbleService.clearRecent() }) { Text("Dismiss") }
+                    Spacer(Modifier.height(12.dp))
+                    Text("Keyboard mic and Quick Settings do not need accessibility access.",
+                        color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                } else {
+                    Text(if (snoozed) "Bubble paused" else if (enabled) "Try dictation" else if (ready) "Ready to dictate" else "Set up TinyFlow", style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(8.dp))
+                    Text(when {
+                        snoozed -> "The bubble will return automatically. Shake your phone to wake it on supported devices."
+                        enabled -> "Hold to talk. Release to insert or drag down to × to cancel. For hands-free recording, tap once or slide inward during a hold until you feel a tick, then release."
+                        ready -> "Use your usual keyboard. Hold the bubble to talk or tap once for hands-free dictation."
+                        else -> "Choose a language and allow access to dictate in your apps."
+                    },
+                        color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+                    Spacer(Modifier.height(18.dp))
+                    if (snoozed) {
+                        Button(onClick = { tick(); BubbleService.resumeBubble() }, Modifier.fillMaxWidth()) { Text("Resume now") }
+                    } else if (!enabled) {
+                        Surface(shape = RoundedCornerShape(22.dp)) {
+                            Column {
+                                PermissionRow(1, "Microphone", "Audio starts on touch. Drags discard it.", mic, "Allow") { tick(); allowMic() }
+                                HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = colors.background, thickness = 2.dp)
+                                PermissionRow(2, "Accessibility", "Only needed for the persistent bubble; not keyboard mic or Quick Settings", connected, "Set up") {
+                                    tick()
+                                    consent = true
+                                }
+                                HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = colors.background, thickness = 2.dp)
+                                PermissionRow(3, "Input Method", "Enable TinyFlow as an input method", voiceIme, "Set up") {
+                                    tick()
+                                    openKeyboardSettings()
+                                }
+                            }
+                        }
+                        if (ready) {
+                            Spacer(Modifier.height(16.dp))
+                            Button(onClick = { tick(); toggle(true) }, Modifier.fillMaxWidth().heightIn(min = 54.dp)) {
+                                Text("Turn on bubble", fontSize = 16.sp)
+                            }
+                            Text("Optional notifications let you turn it off from the notification shade.",
+                                color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(top = 8.dp))
+                        }
+                    } else {
+                        OutlinedTextField(value = draft, onValueChange = { draft = it }, minLines = 3,
+                            placeholder = { Text("Tap to open your keyboard") }, modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(20.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            TextButton(onClick = { tick(); draft = "" }, enabled = draft.isNotEmpty()) { Text("Clear") }
+                        }
+                        Text("Drag right away to move the bubble. Drop it on the sleep icon to snooze for 10 minutes.",
+                            color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                     }
-                    Text("Available for two minutes if an app missed your text.", color = colors.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 12.dp))
+                    Spacer(Modifier.height(16.dp))
+                    recent?.let { text ->
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Last dictation", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                            TextButton(onClick = { tick(); copy(text) }) { Text("Copy") }
+                            TextButton(onClick = { tick(); BubbleService.clearRecent() }) { Text("Dismiss") }
+                        }
+                        Text("Available for two minutes if an app missed your text.", color = colors.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 12.dp))
+                    }
                 }
                 HorizontalDivider(color = colors.onSurfaceVariant.copy(alpha = .16f))
                 Spacer(Modifier.height(16.dp))
@@ -331,7 +360,7 @@ private fun Home(
     if (consent) AlertDialog(
         onDismissRequest = { consent = false },
         title = { Text("Allow accessibility access?") },
-        text = { Text("Android gives accessibility services broad access to screen content. TinyFlow checks the focused app, input type and keyboard visibility to show the bubble and insert your dictation. It skips password fields and does not read surrounding text.\n\nIn Accessibility settings, select TinyFlow and turn on the service. If Android says “Not working”, switch the service off and back on. Return here to enable the bubble.") },
+        text = { Text("Accessibility is only needed for the persistent bubble, not the keyboard mic or Quick Settings. Android gives accessibility services broad access to screen content. TinyFlow checks the focused app, input type and keyboard visibility to show the bubble and insert your dictation. It skips password fields and does not read surrounding text.\n\nIn Accessibility settings, select TinyFlow and turn on the service. If Android says “Not working”, switch the service off and back on. Return here to enable the bubble.") },
         confirmButton = { TextButton(onClick = { consent = false; openAccessibility() }) { Text("Agree and continue") } },
         dismissButton = { TextButton(onClick = { consent = false }) { Text("Cancel") } }
     )

@@ -8,11 +8,8 @@ import android.inputmethodservice.InputMethodService
 import android.view.View
 import android.view.inputmethod.EditorInfo
 
-internal fun spaced(text: String, before: Char?, after: Char?): String = buildString {
-    if (before != null && !before.isWhitespace()) append(' ')
-    append(text)
-    if (after?.isLetter() == true) append(' ')
-}
+internal fun canCommitVoice(sameEditor: Boolean, locked: Boolean, inputType: Int?): Boolean =
+    sameEditor && !locked && inputType != null && isEligible(inputType)
 
 /** The IME owns the input connection; only the floating controls are visible. */
 class VoiceInputMethodService : InputMethodService() {
@@ -48,10 +45,10 @@ class VoiceInputMethodService : InputMethodService() {
                 return@post
             }
             val session = ShortcutBubble(this, token, { text ->
-                if (generation == id && editor === currentInputConnection) {
-                    val before = editor.getTextBeforeCursor(1, 0)?.lastOrNull()
-                    val after = editor.getTextAfterCursor(1, 0)?.firstOrNull()
-                    editor.commitText(spaced(text, before, after), 1)
+                if (canCommitVoice(generation == id && editor === currentInputConnection,
+                        getSystemService(KeyguardManager::class.java).isKeyguardLocked,
+                        currentInputEditorInfo?.inputType)) {
+                    editor.commitText(text, 1)
                 }
                 switchBack()
             }, ::switchBack)

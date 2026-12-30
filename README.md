@@ -116,11 +116,8 @@ Grab the latest **Beta APK** from [**GitHub Releases**](https://github.com/apowa
 
 1. **Install the APK** on an `arm64-v8a` device running **Android 13 or newer**.
 2. **Choose a language** — Open TinyFlow, tap **Change**, search from 94 options, and download your pack once for offline use (~30–39 MiB).
-3. **Grant permissions** — Allow microphone access and enable the **TinyFlow** accessibility service in Android Settings *(the accessibility shortcut isn't needed)*.
-4. **Turn on bubble** — Focus any text field with your keyboard open and start dictating.
-
-> [!TIP]
-> **Sideloading on Android 13+:** Android may restrict accessibility services for sideloaded APKs. If the toggle is grayed out in Accessibility Settings, open **App info → ⋮ (top right) → Allow restricted settings** first, then return to Accessibility Settings.
+3. **Allow microphone access.** Use the keyboard shortcut or Quick Settings tile without enabling accessibility.
+4. **Optional persistent bubble (full build only)** — Enable the TinyFlow accessibility service and turn on the bubble to show it automatically over eligible text fields.
 
 ---
 
@@ -137,6 +134,10 @@ Grab the latest **Beta APK** from [**GitHub Releases**](https://github.com/apowa
 ---
 
 ## Privacy & Safety
+
+The **shortcuts-only** build (`sh gradlew :app:assembleShortcuts`) omits the accessibility service, microphone foreground service, notification permission and public speech activity. It keeps the voice input method, Quick Settings tile and their on-demand floating controls. Both builds need microphone access for dictation and internet access for model downloads.
+
+The full build also accepts speech requests from other apps. Tap the bubble to start recording and confirm to return text to the requesting app. Keyboard dictation inserts the transcript as-is without reading text around the cursor. Quick Settings copies confirmed text to the system clipboard; marking it sensitive hides previews on supported systems but does not make it private storage.
 
 - **Zero audio retention** — Audio is captured as 16 kHz mono PCM16 in memory only, streamed through a bounded queue to TinyASR, and immediately discarded. Touching the bubble pre-primes audio so early syllables aren't clipped; dragging immediately discards that buffer before decoding.
 - **Minimal accessibility scope** — The accessibility service checks window bounds, focused editor metadata, and the active input connection strictly to position the bubble and insert text. It never requests view node trees or reads surrounding text, skips password and non-text fields, and cancels immediately if focus changes or the screen locks.

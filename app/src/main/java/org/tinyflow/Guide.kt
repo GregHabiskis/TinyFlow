@@ -15,10 +15,30 @@ import androidx.compose.ui.unit.dp
 internal fun Guide(prefs: SharedPreferences, tick: () -> Unit) {
     var mode by rememberSaveable { mutableIntStateOf(0) }
     val colors = MaterialTheme.colorScheme
+    if (BuildConfig.SHORTCUTS_ONLY) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text("Using TinyFlow", style = MaterialTheme.typography.headlineSmall)
+            Text("On Main, download a language and allow microphone access. Your speech is processed on this device.",
+                color = colors.onSurfaceVariant)
+            Text("Keyboard mic", style = MaterialTheme.typography.titleMedium)
+            Text("Enable TinyFlow Voice Input in Android's keyboard settings. Keep your usual keyboard as the default. In a compatible keyboard such as HeliBoard, tap the microphone, speak, then confirm to insert your words or cancel to discard them.",
+                color = colors.onSurfaceVariant)
+            Text("Change languages", style = MaterialTheme.typography.titleMedium)
+            Text("Choose languages on Main with Change. While recording, tap the language code beside the waveform to switch languages. Words already spoken are kept.",
+                color = colors.onSurfaceVariant)
+            Text("Quick Settings", style = MaterialTheme.typography.titleMedium)
+            Text("Open Quick Settings, edit your tiles, and add TinyFlow. Tap the tile, speak, then confirm to copy your words and paste them where you need them.",
+                color = colors.onSurfaceVariant)
+            Text("Neither option needs accessibility access.", color = colors.onSurfaceVariant)
+            Spacer(Modifier.height(16.dp))
+        }
+        return
+    }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("Using the bubble", style = MaterialTheme.typography.headlineSmall)
-        Text("On Main, download a language, allow microphone and accessibility access, then turn on the bubble. Tap a text field to bring up your keyboard.",
+        Text("On Main, download a language, allow microphone access and enable accessibility for the persistent bubble, then turn it on. Keyboard mic and Quick Settings do not need accessibility access. Tap a text field to bring up your keyboard.",
             color = colors.onSurfaceVariant)
         Surface(shape = RoundedCornerShape(24.dp)) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

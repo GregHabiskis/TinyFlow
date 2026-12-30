@@ -2,6 +2,7 @@
 package org.tinyflow
 
 import android.Manifest
+import android.app.KeyguardManager
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
@@ -37,7 +38,7 @@ open class DictateActivity : ComponentActivity() {
         val tileMode = this is TileDictateActivity && intent?.action == ACTION_DICTATE
         recognizeMode = intent?.action == RecognizerIntent.ACTION_RECOGNIZE_SPEECH &&
             callingActivity != null
-        if (!tileMode && !recognizeMode) {
+        if ((!tileMode && !recognizeMode) || getSystemService(KeyguardManager::class.java).isKeyguardLocked) {
             finish()
             return
         }
@@ -79,12 +80,13 @@ open class DictateActivity : ComponentActivity() {
         started = true
         val session = ShortcutBubble(this, token, ::onResult, ::cancelAndFinish)
         bubble = session
-        session.start()
+        // An external app requesting speech recognition is not a user gesture.
+        session.start(requireTap = recognizeMode)
     }
 
     private fun onResult(text: String) {
         if (finished) return
-        if (text.isBlank()) {
+        if (text.isBlank() || getSystemService(KeyguardManager::class.java).isKeyguardLocked) {
             cancelAndFinish()
             return
         }

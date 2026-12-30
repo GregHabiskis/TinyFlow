@@ -20,22 +20,31 @@ internal class ShortcutBubble(
     private var ownsHost = false
     private var closed = false
     private var processing = false
-    private val timeout = Runnable { finish() }
-    private val bubble = FloatingBubble(context, start = {}, finish = ::finish,
+    private var started = false
+    // A timeout is not approval to insert, copy or return a transcript.
+    private val timeout = Runnable { cancel() }
+    private val bubble: FloatingBubble = FloatingBubble(context, start = ::record, finish = ::finish,
         hostToken = token, switchLanguage = { if (engine.switchLanguage()) Models.selected(context) else null },
         cancel = ::cancel)
 
-    fun start() {
+    fun start(requireTap: Boolean = false) {
         if (closed || ownsHost) return
         ownsHost = DictationHost.active.compareAndSet(false, true)
         if (!ownsHost || DictationGate.shared.isHeld) return cancel()
         try {
             bubble.prepare()
-            bubble.listening(true)
             bubble.show()
         } catch (_: WindowManager.BadTokenException) {
             return cancel()
         }
+        if (requireTap) main.postDelayed(::cancel, 30_000L) else record()
+    }
+
+    private fun record() {
+        if (closed || started) return
+        started = true
+        main.removeCallbacksAndMessages(null)
+        bubble.listening(true)
         sounds.play(Cue.START)
         main.postDelayed(timeout, 5 * 60_000L)
         engine.dictate(bubble::level, { text ->
@@ -66,7 +75,7 @@ internal class ShortcutBubble(
     override fun close() {
         if (closed) return
         closed = true
-        main.removeCallbacks(timeout)
+        main.removeCallbacksAndMessages(null)
         engine.close()
         bubble.detach()
         sounds.close()

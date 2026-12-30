@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package org.tinyflow
 
+import android.text.InputType.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -25,16 +26,15 @@ class VoiceIntegrationTest {
         gate.release()
     }
 
-    @Test fun spacedAddsNothingAtLineEdges() {
-        assertEquals("hello", spaced("hello", null, null))
-        assertEquals("hello", spaced("hello", ' ', ' '))
-        assertEquals("hello", spaced("hello", '\n', '.'))
+    @Test fun commitRequiresTheSameUnlockedEditor() {
+        assertTrue(canCommitVoice(true, false, TYPE_CLASS_TEXT))
+        assertFalse(canCommitVoice(false, false, TYPE_CLASS_TEXT))
+        assertFalse(canCommitVoice(true, true, TYPE_CLASS_TEXT))
     }
 
-    @Test fun spacedJoinsSurroundingWordCharacters() {
-        assertEquals(" hello ", spaced("hello", 'y', 'a'))
-        assertEquals(" hello", spaced("hello", 'y', null))
-        assertEquals("hello ", spaced("hello", null, 'a'))
-        assertEquals("hello", spaced("hello", null, '.'))
+    @Test fun commitRechecksMissingAndSensitiveEditors() {
+        assertFalse(canCommitVoice(true, false, null))
+        assertFalse(canCommitVoice(true, false, TYPE_CLASS_TEXT or TYPE_TEXT_VARIATION_PASSWORD))
+        assertFalse(canCommitVoice(true, false, TYPE_CLASS_TEXT or TYPE_TEXT_VARIATION_WEB_PASSWORD))
     }
 }

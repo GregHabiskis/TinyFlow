@@ -45,7 +45,7 @@ private val palette = linkedMapOf("Black" to 0x000000, "White" to 0xFFFFFF, "Mos
 
 @Composable
 internal fun Appearance(prefs: SharedPreferences, tick: () -> Unit, feedback: @Composable () -> Unit) {
-    var controls by rememberSaveable { mutableStateOf(false) }
+    var controls by rememberSaveable { mutableStateOf(BuildConfig.SHORTCUTS_ONLY) }
     var size by remember { mutableIntStateOf(prefs.getInt(FloatingBubble.SIZE, 52)) }
     var sideGap by remember { mutableIntStateOf(prefs.getInt(FloatingBubble.SIDE_GAP, FloatingBubble.DEFAULT_GAP)) }
     val right = prefs.getFloat("screenX", if (prefs.getBoolean("right", true)) .97f else .03f) >= .5f
@@ -74,19 +74,23 @@ internal fun Appearance(prefs: SharedPreferences, tick: () -> Unit, feedback: @C
                 size = 52
                 sideGap = FloatingBubble.DEFAULT_GAP
                 prefs.edit {
-                    remove(BubbleStyle.BUBBLE)
+                    if (!BuildConfig.SHORTCUTS_ONLY) remove(BubbleStyle.BUBBLE)
                     remove(BubbleStyle.CONTROLS)
-                    remove(BubbleStyle.ALPHA)
+                    if (!BuildConfig.SHORTCUTS_ONLY) {
+                        remove(BubbleStyle.ALPHA)
+                        remove(FloatingBubble.OPACITY)
+                        remove(FloatingBubble.SIZE)
+                        remove(FloatingBubble.SIDE_GAP)
+                    }
                     remove(BubbleStyle.CONTROL_ALPHA)
-                    remove(FloatingBubble.OPACITY)
-                    remove(FloatingBubble.SIZE)
-                    remove(FloatingBubble.SIDE_GAP)
                 }
                 tick()
             }) { Text("Reset look") }
         }
-        Preview(size, idle, opacity, live, recordingOpacity, right)
-        Segment(listOf("Bubble", "Recording"), if (controls) 1 else 0) { controls = it == 1; tick() }
+        Preview(size, idle, opacity, live, recordingOpacity, right, if (BuildConfig.SHORTCUTS_ONLY) 1 else null)
+        if (!BuildConfig.SHORTCUTS_ONLY) {
+            Segment(listOf("Bubble", "Recording"), if (controls) 1 else 0) { controls = it == 1; tick() }
+        }
         Surface(shape = RoundedCornerShape(24.dp)) {
             Column(Modifier.padding(18.dp)) {
                 if (!controls) {

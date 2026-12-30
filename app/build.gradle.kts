@@ -15,11 +15,26 @@ android {
         targetSdk = 36
         versionCode = 13
         versionName = "0.13.0"
+        buildConfigField("boolean", "SHORTCUTS_ONLY", "false")
         ndk { abiFilters += "arm64-v8a" }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    buildFeatures { compose = true }
+    buildTypes {
+        create("shortcuts") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+            buildConfigField("boolean", "SHORTCUTS_ONLY", "true")
+        }
+    }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+    for (variant in listOf("debug", "release")) {
+        sourceSets[variant].kotlin.srcDir("src/persistent/java")
+        sourceSets[variant].manifest.srcFile("src/persistent/AndroidManifest.xml")
+    }
     sourceSets["main"].jniLibs.directories.add("build/generated/tinyasr")
     sourceSets["androidTest"].assets.directories.add("build/test-audio")
     compileOptions {

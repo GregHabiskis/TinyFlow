@@ -142,7 +142,10 @@ class BubbleService : AccessibilityService() {
         }
         scope.launch { snoozeUntil.collect { changeSnooze(it) } }
         scope.launch {
+            val bubbleEvents = serviceInfo.eventTypes
             MicService.running.collect { mic ->
+                // No window/focus event delivery while the persistent bubble is off.
+                serviceInfo = serviceInfo.apply { eventTypes = if (mic == null) 0 else bubbleEvents }
                 if (mic == null) {
                     resumeBubble()
                     hide()

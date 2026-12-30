@@ -158,6 +158,7 @@ class BubbleService : AccessibilityService() {
     // Inspect window bounds and editor metadata only. Never request node trees or surrounding text.
     private val keyboard = Rect()
     private fun target(): Target? {
+        if (DictationHost.active.value) return null
         if (MicService.running.value == null) return null
         val deadline = snoozeUntil.value
         if (deadline != 0L) {

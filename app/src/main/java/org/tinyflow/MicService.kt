@@ -3,6 +3,7 @@ package org.tinyflow
 
 import android.Manifest
 import android.app.*
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
@@ -25,6 +26,27 @@ interface DictationController {
     fun cancel()
 }
 
+/** One dictation at a time across the bubble, voice IME and dictate panel. */
+internal class DictationGate {
+    private var held = false
+
+    @Synchronized fun tryAcquire(): Boolean {
+        if (held) return false
+        held = true
+        return true
+    }
+
+    @Synchronized fun release() { held = false }
+    @Synchronized val isHeld get() = held
+
+    companion object { val shared = DictationGate() }
+}
+
+/** True while the voice IME panel or the dictate panel is showing. */
+internal object DictationHost {
+    val active = MutableStateFlow(false)
+}
+
 /** One queue per touch. No inference or persistence until a tap or hold is confirmed. */
 private class Capture(val id: Long) {
     val frames = ArrayBlockingQueue<ShortArray>(200)
@@ -33,25 +55,202 @@ private class Capture(val id: Long) {
     var error: ((String) -> Unit)? = null
     var failure: String? = null
 }
-class MicService : Service(), DictationController {
-    companion object {
-        internal val running = MutableStateFlow<DictationController?>(null)
-        private const val CHANNEL = "bubble"
-        private const val STOP = "org.tinyflow.STOP"
-        private const val RATE = 16000
-    }
 
+/**
+ * Capture + TinyASR inference, independent of any particular host surface.
+ * The bubble drives this through [MicService]; the voice IME and dictate
+ * panel each own an instance. [onListeningChanged] lets the bubble's
+ * foreground service refresh its notification.
+ */
+internal class DictationEngine(
+    context: Context,
+    private val onListeningChanged: (Boolean) -> Unit = {}
+) : DictationController {
+    private val appContext = context.applicationContext
     private val capture = Executors.newSingleThreadExecutor()
     private val inference = Executors.newSingleThreadExecutor()
     private var decoder: Decoder? = null
     private var decoderLanguage: Language? = null
-    private val pack get() = Models.pack(this)
+    private val pack get() = Models.pack(appContext)
     @Volatile private var recording = false
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var generation = 0L
     private var listening = false
     private var pending: Capture? = null
+    private var gateHeld = false
     private val expirePrime = Runnable { discardPrime() }
+
+    private fun releaseGate() {
+        if (gateHeld) {
+            gateHeld = false
+            DictationGate.shared.release()
+        }
+    }
+
+    private fun setListening(value: Boolean) {
+        if (listening == value) return
+        listening = value
+        onListeningChanged(value)
+    }
+
+    override fun prime() {
+        if (pending != null || listening) return
+        val stream = Capture(++generation)
+        pending = stream
+        main.postDelayed(expirePrime, 1000)
+        recording = true
+        val id = stream.id
+        val frames = stream.frames
+        fun fail(message: String) {
+            main.post {
+                if (generation == id) {
+                    stream.failure = message
+                    stream.error?.let {
+                        releaseGate()
+                        it(message)
+                    }
+                }
+            }
+        }
+
+        capture.execute {
+            var recorder: AudioRecord? = null
+            try {
+                if (generation != id || !recording) return@execute
+                check(appContext.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+                val format = AudioFormat.ENCODING_PCM_16BIT
+                val channel = AudioFormat.CHANNEL_IN_MONO
+                val minimum = AudioRecord.getMinBufferSize(RATE, channel, format)
+                check(minimum > 0)
+                val audio = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE,
+                    channel, format, maxOf(minimum, 16000))
+                recorder = audio
+                if (generation != id || !recording) return@execute
+                audio.startRecording()
+                check(audio.recordingState == AudioRecord.RECORDSTATE_RECORDING)
+                while (generation == id && recording) {
+                    val frame = ShortArray(RATE / 20)
+                    val n = audio.read(frame, 0, frame.size)
+                    check(n > 0)
+                    if (frames.remainingCapacity() <= 1) {
+                        fail("Speech recognition fell behind. Try a shorter recording.")
+                        break
+                    }
+                    var power = 0.0
+                    for (i in 0 until n) power += frame[i].toDouble() * frame[i]
+                    val amplitude = (sqrt(power / n) / 4500).coerceAtMost(1.0).toFloat()
+                    frames.add(if (n == frame.size) frame else frame.copyOf(n))
+                    main.post { if (id == generation && recording) stream.level?.invoke(amplitude) }
+                }
+            } catch (_: RuntimeException) {
+                fail("Microphone unavailable. Check access or close other recording apps.")
+            } finally {
+                recorder?.release()
+                frames.offer(stream.eos)
+            }
+        }
+    }
+
+    override fun discardPrime() {
+        if (pending != null) cancel()
+    }
+
+    override fun dictate(level: (Float) -> Unit, result: (String) -> Unit, error: (String) -> Unit) {
+        if (!DictationGate.shared.tryAcquire()) return error("TinyFlow is already dictating.")
+        gateHeld = true
+        if (pending == null) prime()
+        val stream = pending ?: run {
+            releaseGate()
+            return error("Microphone is busy.")
+        }
+        pending = null
+        main.removeCallbacks(expirePrime)
+        stream.failure?.let {
+            releaseGate()
+            return error(it)
+        }
+        stream.level = level
+        stream.error = error
+        val selectedPack = pack
+        setListening(true)
+        val id = stream.id
+        fun fail(message: String) {
+            main.post {
+                if (generation == id) {
+                    releaseGate()
+                    error(message)
+                }
+            }
+        }
+        inference.execute {
+            if (id != generation) return@execute
+            try {
+                // Decoder ownership stays on the inference thread, including during a language change.
+                if (decoderLanguage != selectedPack.language) {
+                    decoder?.close()
+                    decoder = null
+                    decoderLanguage = selectedPack.language
+                }
+                val engine = decoder ?: Decoder(selectedPack).also { decoder = it }
+                val text = engine.transcribe({ stream.frames.take().takeUnless { it === stream.eos } }, { generation != id })
+                main.post {
+                    if (id == generation) {
+                        releaseGate()
+                        result(text)
+                    }
+                }
+            } catch (_: Exception) {
+                decoder?.close()
+                decoder = null
+                fail("Could not transcribe. Check your language model in TinyFlow.")
+            } catch (_: LinkageError) {
+                fail("TinyASR could not load on this device.")
+            }
+        }
+    }
+
+    override fun finish() {
+        recording = false
+        setListening(false)
+    }
+
+    override fun cancel() {
+        main.removeCallbacks(expirePrime)
+        pending = null
+        generation++
+        releaseGate()
+        finish()
+    }
+
+    fun close() {
+        generation++
+        recording = false
+        releaseGate()
+        capture.shutdown()
+        inference.execute { decoder?.close(); decoder = null }
+        inference.shutdown()
+        main.removeCallbacksAndMessages(null)
+    }
+
+    companion object { private const val RATE = 16000 }
+}
+
+class MicService : Service(), DictationController {
+    companion object {
+        internal val running = MutableStateFlow<DictationController?>(null)
+        private const val CHANNEL = "bubble"
+        private const val STOP = "org.tinyflow.STOP"
+    }
+
+    private var engineInstance: DictationEngine? = null
+    private var listening = false
+    private val engine: DictationEngine get() = engineInstance ?: DictationEngine(this) { value ->
+        listening = value
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
+            getSystemService(NotificationManager::class.java).notify(1, notification())
+        }
+    }.also { engineInstance = it }
+    private val pack get() = Models.pack(this)
 
     override fun onBind(intent: Intent?) = null
 
@@ -92,129 +291,17 @@ class MicService : Service(), DictationController {
             .addAction(Notification.Action.Builder(null, "Turn off", stop).build()).build()
     }
 
-    private fun setListening(value: Boolean) {
-        if (listening == value) return
-        listening = value
-        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
-            getSystemService(NotificationManager::class.java).notify(1, notification())
-        }
-    }
-
-    override fun prime() {
-        if (pending != null || listening) return
-        val stream = Capture(++generation)
-        pending = stream
-        main.postDelayed(expirePrime, 1000)
-        recording = true
-        val id = stream.id
-        val frames = stream.frames
-        fun fail(message: String) {
-            main.post {
-                if (generation == id) {
-                    stream.failure = message
-                    stream.error?.invoke(message)
-                }
-            }
-        }
-
-        capture.execute {
-            var recorder: AudioRecord? = null
-            try {
-                if (generation != id || !recording) return@execute
-                check(checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
-                val format = AudioFormat.ENCODING_PCM_16BIT
-                val channel = AudioFormat.CHANNEL_IN_MONO
-                val minimum = AudioRecord.getMinBufferSize(RATE, channel, format)
-                check(minimum > 0)
-                val audio = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE,
-                    channel, format, maxOf(minimum, 16000))
-                recorder = audio
-                if (generation != id || !recording) return@execute
-                audio.startRecording()
-                check(audio.recordingState == AudioRecord.RECORDSTATE_RECORDING)
-                while (generation == id && recording) {
-                    val frame = ShortArray(RATE / 20)
-                    val n = audio.read(frame, 0, frame.size)
-                    check(n > 0)
-                    if (frames.remainingCapacity() <= 1) {
-                        fail("Speech recognition fell behind. Try a shorter recording.")
-                        break
-                    }
-                    var power = 0.0
-                    for (i in 0 until n) power += frame[i].toDouble() * frame[i]
-                    val amplitude = (sqrt(power / n) / 4500).coerceAtMost(1.0).toFloat()
-                    frames.add(if (n == frame.size) frame else frame.copyOf(n))
-                    main.post { if (id == generation && recording) stream.level?.invoke(amplitude) }
-                }
-            } catch (_: RuntimeException) {
-                fail("Microphone unavailable. Check access or close other recording apps.")
-            } finally {
-                recorder?.release()
-                frames.offer(stream.eos)
-            }
-        }
-    }
-
-    override fun discardPrime() {
-        if (pending != null) cancel()
-    }
-
-    override fun dictate(level: (Float) -> Unit, result: (String) -> Unit, error: (String) -> Unit) {
-        if (pending == null) prime()
-        val stream = pending ?: return error("Microphone is busy.")
-        pending = null
-        main.removeCallbacks(expirePrime)
-        stream.failure?.let { return error(it) }
-        stream.level = level
-        stream.error = error
-        val selectedPack = pack
-        setListening(true)
-        val id = stream.id
-        fun fail(message: String) {
-            main.post { if (generation == id) error(message) }
-        }
-        inference.execute {
-            if (id != generation) return@execute
-            try {
-                // Decoder ownership stays on the inference thread, including during a language change.
-                if (decoderLanguage != selectedPack.language) {
-                    decoder?.close()
-                    decoder = null
-                    decoderLanguage = selectedPack.language
-                }
-                val engine = decoder ?: Decoder(selectedPack).also { decoder = it }
-                val text = engine.transcribe({ stream.frames.take().takeUnless { it === stream.eos } }, { generation != id })
-                main.post { if (id == generation) result(text) }
-            } catch (_: Exception) {
-                decoder?.close()
-                decoder = null
-                fail("Could not transcribe. Check your language model in TinyFlow.")
-            } catch (_: LinkageError) {
-                fail("TinyASR could not load on this device.")
-            }
-        }
-    }
-
-    override fun finish() {
-        recording = false
-        setListening(false)
-    }
-
-    override fun cancel() {
-        main.removeCallbacks(expirePrime)
-        pending = null
-        generation++
-        finish()
-    }
+    override fun prime() = engine.prime()
+    override fun discardPrime() = engine.discardPrime()
+    override fun dictate(level: (Float) -> Unit, result: (String) -> Unit, error: (String) -> Unit) =
+        engine.dictate(level, result, error)
+    override fun finish() = engine.finish()
+    override fun cancel() = engine.cancel()
 
     override fun onDestroy() {
         running.value = null
-        generation++
-        recording = false
-        capture.shutdown()
-        inference.execute { decoder?.close(); decoder = null }
-        inference.shutdown()
-        main.removeCallbacksAndMessages(null)
+        engineInstance?.close()
+        engineInstance = null
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
     }

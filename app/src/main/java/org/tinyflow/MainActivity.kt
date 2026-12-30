@@ -44,6 +44,7 @@ private val Paper = Color(0xfff6f6f1)
 class MainActivity : ComponentActivity() {
     private val permission = Manifest.permission.RECORD_AUDIO
     private var mic by mutableStateOf(false)
+    private var voiceIme by mutableStateOf(false)
     private val requestMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         mic = it
     }
@@ -52,6 +53,10 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         mic = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+        voiceIme = getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+            .enabledInputMethodList.any {
+                it.id == "$packageName/org.tinyflow.VoiceInputMethodService"
+            }
     }
 
     private fun allowMic() {
@@ -94,8 +99,9 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = colors) {
                 val connected by BubbleService.connected.collectAsState()
                 val service by MicService.running.collectAsState()
-                Home(mic, connected, service != null, ::allowMic, ::toggle,
+                Home(mic, connected, service != null, voiceIme, ::allowMic, ::toggle,
                     openAccessibility = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
+                    openKeyboardSettings = { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) },
                     copy = { text ->
                         val clip = ClipData.newPlainText("TinyFlow", text)
                         clip.description.extras = android.os.PersistableBundle().apply {
@@ -110,8 +116,9 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun Home(
-    mic: Boolean, connected: Boolean, enabled: Boolean,
-    allowMic: () -> Unit, toggle: (Boolean) -> Unit, openAccessibility: () -> Unit, copy: (String) -> Unit
+    mic: Boolean, connected: Boolean, enabled: Boolean, voiceIme: Boolean,
+    allowMic: () -> Unit, toggle: (Boolean) -> Unit, openAccessibility: () -> Unit,
+    openKeyboardSettings: () -> Unit, copy: (String) -> Unit
 ) {
     var consent by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
@@ -270,6 +277,11 @@ private fun Home(
                             PermissionRow(2, "Accessibility", "Show the bubble and insert text", connected, "Set up") {
                                 tick()
                                 consent = true
+                            }
+                            HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = colors.background, thickness = 2.dp)
+                            PermissionRow(3, "Keyboard mic button", "Optional · HeliBoard's mic opens TinyFlow", voiceIme, "Set up") {
+                                tick()
+                                openKeyboardSettings()
                             }
                         }
                     }

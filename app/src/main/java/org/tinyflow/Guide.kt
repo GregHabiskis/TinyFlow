@@ -40,7 +40,8 @@ internal fun Guide(prefs: SharedPreferences, tick: () -> Unit) {
             "Switch to hands-free" to "While holding, slide toward the double arrow until the circle fills. Release and keep talking. Tap ✓ when you finish.",
             "Take a break" to "Drag the idle bubble to the sleep icon for a 10-minute pause. Shake your phone or tap Resume now on Main to wake it.",
             "Change languages" to "Tap Change on Main. Search by name and download a pack once. The next recording uses your selection offline.",
-            "Recover your words" to "If an app misses your dictation, open Main and copy the last transcript within two minutes, before starting another recording."
+            "Recover your words" to "If an app misses your dictation, open Main and copy the last transcript within two minutes, before starting another recording.",
+            "HeliBoard mic button" to "Enable TinyFlow Voice Input in Android's keyboard settings (not as your default keyboard). Tapping the mic in HeliBoard's toolbar then opens TinyFlow in place of the keyboard; your words are inserted at the cursor and HeliBoard comes back when you finish."
         ).forEach { (name, detail) ->
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(name, style = MaterialTheme.typography.titleMedium)

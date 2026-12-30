@@ -23,5 +23,13 @@
         </service>
         <service android:name=".MicService" android:exported="false"
             android:foregroundServiceType="microphone" />
+        <service android:name=".VoiceInputMethodService" android:exported="true"
+            android:label="@string/voice_input_method"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data android:name="android.view.im" android:resource="@xml/input_method" />
+        </service>
     </application>
 </manifest>

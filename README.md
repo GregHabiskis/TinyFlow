@@ -103,6 +103,7 @@ Tools like **Wispr Flow** proved how effortless voice-first typing can feel — 
 - **Automatic punctuation & formatting** — On-device voice activity detection (`Silero VAD`) and punctuation/capitalization (`TinyPar`) produce clean text ready to send.
 - **Fast & fluid gestures** — Hold to talk, tap or slide inward to lock hands-free mode, drag down to cancel, or snooze for 10 minutes with shake-to-wake.
 - **Deeply customizable** — Tune idle & recording colors independently (presets or any hex code), background opacity, bubble size, side gap, edge snapping, haptics, and sound cues.
+- **HeliBoard mic button** — Enable *TinyFlow Voice Input* in Android's keyboard settings and HeliBoard's toolbar mic (and other keyboards with a voice shortcut) opens TinyFlow in place of the keyboard.
 
 ---
 

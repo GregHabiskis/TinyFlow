@@ -29,6 +29,7 @@ internal class FloatingBubble(
     private val prime: () -> Unit = {},
     private val discardPrime: () -> Unit = {},
     private val snooze: () -> Unit = {},
+    private val hostToken: android.os.IBinder? = null,
     private val cancel: () -> Unit
 ) {
     companion object {
@@ -74,13 +75,15 @@ internal class FloatingBubble(
     private val safeArea = Rect()
     private val screen = Rect()
     private val params = LayoutParams(
-        size, size, LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+        size, size, if (hostToken == null) LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+            else LayoutParams.TYPE_APPLICATION_PANEL,
         LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCH_MODAL or
             LayoutParams.FLAG_LAYOUT_IN_SCREEN or
             LayoutParams.FLAG_HARDWARE_ACCELERATED,
         PixelFormat.TRANSLUCENT
     ).apply {
         gravity = Gravity.TOP or Gravity.getAbsoluteGravity(Gravity.START, View.LAYOUT_DIRECTION_LTR)
+        if (hostToken != null) token = hostToken
         fitInsetsTypes = 0
         softInputMode = SOFT_INPUT_ADJUST_NOTHING
         if (android.os.Build.VERSION.SDK_INT >= 34) setCanPlayMoveAnimation(false)

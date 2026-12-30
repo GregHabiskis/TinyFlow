@@ -55,7 +55,7 @@ class MainActivity : ComponentActivity() {
         mic = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
         voiceIme = getSystemService(android.view.inputmethod.InputMethodManager::class.java)
             .enabledInputMethodList.any {
-                it.id == "$packageName/org.tinyflow.VoiceInputMethodService"
+                it.component == ComponentName(this, VoiceInputMethodService::class.java)
             }
     }
 
@@ -279,7 +279,7 @@ private fun Home(
                                 consent = true
                             }
                             HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = colors.background, thickness = 2.dp)
-                            PermissionRow(3, "Keyboard mic button", "Optional · HeliBoard's mic opens TinyFlow", voiceIme, "Set up") {
+                            PermissionRow(3, "Input Method", "Enable TinyFlow as an input method", voiceIme, "Set up") {
                                 tick()
                                 openKeyboardSettings()
                             }

@@ -42,7 +42,7 @@ internal class DictationGate {
     companion object { val shared = DictationGate() }
 }
 
-/** True while the voice IME panel or the dictate panel is showing. */
+/** Hide the persistent bubble while a shortcut owns the controls. */
 internal object DictationHost {
     val active = MutableStateFlow(false)
 }

@@ -156,8 +156,10 @@ class VoiceInputMethodService : InputMethodService() {
                 cornerRadius = 0f
                 setColor(fill)
             }
-            addView(status, LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
-            addView(row, LayoutParams.MATCH_PARENT, dp(52))
+            addView(status, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(row, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(52)))
         }
         root = view
         return view
@@ -166,7 +168,7 @@ class VoiceInputMethodService : InputMethodService() {
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         DictationHost.active.value = true
-        window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        getWindow().window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (sessionActive) return
         onCreateInputView()
         when {
@@ -200,7 +202,7 @@ class VoiceInputMethodService : InputMethodService() {
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
         DictationHost.active.value = false
-        window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        getWindow().window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         main.removeCallbacks(timeout)
         if (sessionActive) {
             sessionActive = false

@@ -37,7 +37,7 @@ internal class DictationGate {
     }
 
     @Synchronized fun release() { held = false }
-    @Synchronized val isHeld get() = held
+    @get:Synchronized val isHeld get() = held
 
     companion object { val shared = DictationGate() }
 }

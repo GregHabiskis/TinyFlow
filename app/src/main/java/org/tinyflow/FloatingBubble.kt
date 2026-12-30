@@ -243,6 +243,7 @@ internal class FloatingBubble(
 
     fun processing() {
         if (!active) return
+        row.keepScreenOn = false
         resetTouch()
         controls.layoutDirection = View.LAYOUT_DIRECTION_LTR
         discard.visibility = View.VISIBLE
@@ -255,6 +256,8 @@ internal class FloatingBubble(
     fun listening(value: Boolean) {
         if (value == active) return
         active = value
+        // A sleeping display would dismiss the shortcut host and lose the recording.
+        row.keepScreenOn = active && hostToken != null
         if (!active) resetTouch()
         if (active) {
             layoutRecording()

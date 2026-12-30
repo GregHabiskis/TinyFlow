@@ -15,7 +15,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
-private val popular = listOf(Language.EN, Language.HI, Language.BN, Language.ES, Language.AR, Language.FR)
+private val popular = listOf(Language.EN, Language.HI, Language.BN, Language.BN_LATN, Language.ES, Language.AR, Language.FR)
 
 @Composable
 internal fun LanguagePicker(selected: Language, dismiss: () -> Unit, choose: (Language) -> Unit) {

@@ -43,7 +43,14 @@ private val packs = mapOf(
     "zh" to ModelFile("zh.tzf", 37248428, "533cd1ccf30fc6f4e0308dfa81f80f0323bacc51a927c1850a24e7a8e176bb59")
 )
 
-internal enum class Language(val code: String, val label: String, pack: String) {
+internal enum class Language(
+    val code: String,
+    val label: String,
+    pack: String,
+    val asrCode: String = code,
+    private val aliases: List<String> = emptyList(),
+    val postProcess: (String) -> String = { it }
+) {
     AF("af", "Afrikaans", "nl-sv-no-da-is-af"),
     SQ("sq", "Albanian", "ro-sq"),
     AM("am", "Amharic", "am"),
@@ -65,6 +72,14 @@ internal enum class Language(val code: String, val label: String, pack: String) 
     BA("ba", "Bashkir", "tt-ba"),
     BE("be", "Belarusian", "be"),
     BN("bn", "Bengali", "bn"),
+    BN_LATN(
+        code = "bn-Latn",
+        label = "Banglish (Bengali)",
+        pack = "bn",
+        asrCode = "bn",
+        aliases = listOf("Benglish", "Romanized Bengali"),
+        postProcess = Banglish::transliterate
+    ),
     BS("bs", "Bosnian", "bg-sr-hr-bs-sl-mk"),
     BG("bg", "Bulgarian", "bg-sr-hr-bs-sl-mk"),
     MY("my", "Burmese", "my"),
@@ -147,6 +162,7 @@ internal enum class Language(val code: String, val label: String, pack: String) 
 
     fun matches(query: String): Boolean {
         val q = query.trim()
-        return label.contains(q, true) || code.equals(q, true) || nativeName.contains(q, true)
+        return label.contains(q, true) || code.equals(q, true) || nativeName.contains(q, true) ||
+            aliases.any { it.contains(q, true) }
     }
 }

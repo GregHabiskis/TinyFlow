@@ -46,7 +46,7 @@ internal class Decoder(private val pack: Pack) : Closeable {
 
     fun transcribe(next: () -> ShortArray?, cancelled: () -> Boolean): String {
         check(model != 0L)
-        val session = TinyAsr.start(model, pack.language.code)
+        val session = TinyAsr.start(model, pack.language.asrCode)
         try {
             val transcript = Transcript()
             while (!cancelled()) {
@@ -55,7 +55,7 @@ internal class Decoder(private val pack: Pack) : Closeable {
             }
             if (cancelled()) return ""
             transcript.accept(TinyAsr.finish(session).decodeToString())
-            return transcript.toString()
+            return pack.language.postProcess(transcript.toString())
         } finally {
             TinyAsr.end(session)
         }

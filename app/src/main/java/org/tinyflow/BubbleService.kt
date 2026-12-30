@@ -131,6 +131,14 @@ class BubbleService : AccessibilityService() {
             addAction(Intent.ACTION_USER_PRESENT)
         }, RECEIVER_NOT_EXPORTED)
         connected.value = true
+        scope.launch {
+            DictationHost.active.collect { active ->
+                if (active) {
+                    bubble?.resetTouch()
+                    hide()
+                } else schedule()
+            }
+        }
         scope.launch { snoozeUntil.collect { changeSnooze(it) } }
         scope.launch {
             MicService.running.collect { mic ->

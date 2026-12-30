@@ -103,7 +103,7 @@ Tools like **Wispr Flow** proved how effortless voice-first typing can feel — 
 - **Automatic punctuation & formatting** — On-device voice activity detection (`Silero VAD`) and punctuation/capitalization (`TinyPar`) produce clean text ready to send.
 - **Fast & fluid gestures** — Hold to talk, tap or slide inward to lock hands-free mode, drag down to cancel, or snooze for 10 minutes with shake-to-wake.
 - **Deeply customizable** — Tune idle & recording colors independently (presets or any hex code), background opacity, bubble size, side gap, edge snapping, haptics, and sound cues.
-- **Keyboard mic & Quick Settings tile** — Enable *TinyFlow Voice Input* in Android's keyboard settings and HeliBoard's toolbar mic (and other keyboards with a voice shortcut) opens TinyFlow in place. The TinyFlow Quick Settings tile dictates anywhere and copies the result to your clipboard; apps using the standard `RECOGNIZE_SPEECH` intent get the transcript back directly.
+- **HeliBoard mic button** — Enable *TinyFlow Voice Input* in Android's keyboard settings and keep HeliBoard as your default. Its microphone opens TinyFlow's floating bubble. Confirm to insert at the cursor and return to HeliBoard.
 
 ---
 
@@ -119,7 +119,7 @@ Grab the latest **Beta APK** from [**GitHub Releases**](https://github.com/apowa
 4. **Turn on bubble** — Focus any text field with your keyboard open and start dictating.
 
 > [!TIP]
-> **Sideloading on Android 13+:** Android may restrict accessibility services for sideloaded APKs. If the toggle is grayed out in Accessibility Settings, open **App info → ⋮ (top right) → Allow restricted settings** first, then return to Accessibility Settings. Google Play Protect may also flag sideloaded builds because the accessibility service and voice keyboard are sensitive capabilities — check the developer's published checksum, then choose **More details → Install anyway**.
+> **Sideloading on Android 13+:** Android may restrict accessibility services for sideloaded APKs. If the toggle is grayed out in Accessibility Settings, open **App info → ⋮ (top right) → Allow restricted settings** first, then return to Accessibility Settings.
 
 ---
 

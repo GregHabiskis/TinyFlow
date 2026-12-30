@@ -41,8 +41,7 @@ internal fun Guide(prefs: SharedPreferences, tick: () -> Unit) {
             "Take a break" to "Drag the idle bubble to the sleep icon for a 10-minute pause. Shake your phone or tap Resume now on Main to wake it.",
             "Change languages" to "Tap Change on Main. Search by name and download a pack once. The next recording uses your selection offline.",
             "Recover your words" to "If an app misses your dictation, open Main and copy the last transcript within two minutes, before starting another recording.",
-            "HeliBoard mic button" to "Enable TinyFlow Voice Input in Android's keyboard settings (not as your default keyboard). Tapping the mic in HeliBoard's toolbar then opens TinyFlow in place of the keyboard; your words are inserted at the cursor and HeliBoard comes back when you finish. The TinyFlow Quick Settings tile dictates anywhere and copies the result to your clipboard.",
-            "Play Protect warning" to "Sideloaded builds may be flagged by Google Play Protect because accessibility and keyboard access are sensitive. TinyFlow never reads surrounding text or uploads audio — if you installed from the developer's published checksum, tap More details and Install anyway."
+            "HeliBoard mic button" to "Enable TinyFlow Voice Input in Android's keyboard settings. Keep HeliBoard as your default. Tap its microphone to dictate with the floating bubble. Confirm to insert at the cursor or cancel to return without inserting."
         ).forEach { (name, detail) ->
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(name, style = MaterialTheme.typography.titleMedium)

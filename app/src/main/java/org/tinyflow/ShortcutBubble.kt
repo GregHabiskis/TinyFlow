@@ -21,8 +21,6 @@ internal class ShortcutBubble(
     private var closed = false
     private var processing = false
     private var started = false
-    // A timeout is not approval to insert, copy or return a transcript.
-    private val timeout = Runnable { cancel() }
     private val bubble: FloatingBubble = FloatingBubble(context, start = ::record, finish = ::finish,
         hostToken = token, switchLanguage = { if (engine.switchLanguage()) Models.selected(context) else null },
         cancel = ::cancel)
@@ -37,6 +35,7 @@ internal class ShortcutBubble(
         } catch (_: WindowManager.BadTokenException) {
             return cancel()
         }
+        // Only unaccepted requests from external apps expire, never a recording.
         if (requireTap) main.postDelayed(::cancel, 30_000L) else record()
     }
 
@@ -46,7 +45,6 @@ internal class ShortcutBubble(
         main.removeCallbacksAndMessages(null)
         bubble.listening(true)
         sounds.play(Cue.START)
-        main.postDelayed(timeout, 5 * 60_000L)
         engine.dictate(bubble::level, { text ->
             if (!processing || text.isBlank()) cancel()
             else {
@@ -59,7 +57,6 @@ internal class ShortcutBubble(
     private fun finish() {
         if (closed || processing) return
         processing = true
-        main.removeCallbacks(timeout)
         bubble.processing()
         engine.finish()
         sounds.play(Cue.ACCEPT)

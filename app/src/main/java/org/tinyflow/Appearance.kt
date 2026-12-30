@@ -13,6 +13,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
@@ -29,7 +30,8 @@ internal fun Segment(items: List<String>, selected: Int, onChange: (Int) -> Unit
     Row(Modifier.fillMaxWidth().background(colors.onSurface.copy(alpha = .07f), CircleShape).padding(4.dp)) {
         items.forEachIndexed { i, name ->
             val on = selected == i
-            Box(Modifier.weight(1f).background(if (on) colors.surface else Color.Transparent, CircleShape)
+            Box(Modifier.weight(1f).clip(CircleShape)
+                .background(if (on) colors.surface else Color.Transparent)
                 .selectable(on, role = Role.Tab) { if (!on) onChange(i) }
                 .heightIn(min = 44.dp).padding(6.dp), contentAlignment = Alignment.Center) {
                 Text(name, style = MaterialTheme.typography.labelLarge,

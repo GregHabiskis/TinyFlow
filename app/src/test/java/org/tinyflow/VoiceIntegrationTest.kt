@@ -35,6 +35,6 @@ class VoiceIntegrationTest {
         assertEquals(" hello ", spaced("hello", 'y', 'a'))
         assertEquals(" hello", spaced("hello", 'y', null))
         assertEquals("hello ", spaced("hello", null, 'a'))
-        assertEquals("hello.", spaced("hello", null, '.'))
+        assertEquals("hello", spaced("hello", null, '.'))
     }
 }

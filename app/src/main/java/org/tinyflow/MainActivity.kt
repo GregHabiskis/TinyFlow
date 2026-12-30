@@ -151,6 +151,7 @@ private fun Home(
     val downloading = download?.let { it.error == null } == true
     val installed = pack.ready
     val ready = mic && connected && installed
+    val keyboardReady = mic && voiceIme && installed
     var picker by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     Surface(Modifier.fillMaxSize(), color = colors.background, contentColor = colors.onSurface) {
@@ -233,6 +234,15 @@ private fun Home(
                     }
                     Spacer(Modifier.height(12.dp))
                 }
+                if (BuildConfig.SHORTCUTS_ONLY && keyboardReady) {
+                    Text("Try dictation", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(8.dp))
+                    Text("Tap the field, then use your keyboard's mic to speak.",
+                        color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+                    Spacer(Modifier.height(18.dp))
+                    DictationField(draft, { draft = it }, tick)
+                    Spacer(Modifier.height(12.dp))
+                }
                 Surface(shape = RoundedCornerShape(22.dp)) {
                     Column(Modifier.fillMaxWidth().padding(18.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -262,21 +272,23 @@ private fun Home(
                 }
                 Spacer(Modifier.height(22.dp))
                 if (BuildConfig.SHORTCUTS_ONLY) {
-                    Text("Set up TinyFlow", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.height(8.dp))
-                    Text("Download a language and allow microphone access. Enable TinyFlow Voice Input to use a compatible keyboard's mic, or add TinyFlow to Quick Settings.",
-                        color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
-                    Spacer(Modifier.height(18.dp))
-                    Surface(shape = RoundedCornerShape(22.dp)) {
-                        Column {
-                            PermissionRow(1, "Microphone", "Needed to record your voice", mic, "Allow") { tick(); allowMic() }
-                            HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = colors.background, thickness = 2.dp)
-                            PermissionRow(2, "Input Method", "Enable TinyFlow as an input method", voiceIme, "Set up") {
-                                tick(); openKeyboardSettings()
+                    if (!keyboardReady) {
+                        Text("Set up TinyFlow", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(8.dp))
+                        Text("Download a language and allow microphone access. Enable TinyFlow Voice Input to use a compatible keyboard's mic, or add TinyFlow to Quick Settings.",
+                            color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+                        Spacer(Modifier.height(18.dp))
+                        Surface(shape = RoundedCornerShape(22.dp)) {
+                            Column {
+                                PermissionRow(1, "Microphone", "Needed to record your voice", mic, "Allow") { tick(); allowMic() }
+                                HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = colors.background, thickness = 2.dp)
+                                PermissionRow(2, "Input Method", "Enable TinyFlow as an input method", voiceIme, "Set up") {
+                                    tick(); openKeyboardSettings()
+                                }
                             }
                         }
+                        Spacer(Modifier.height(16.dp))
                     }
-                    Spacer(Modifier.height(16.dp))
                     Text("Quick Settings", style = MaterialTheme.typography.titleMedium)
                     Text("Open Quick Settings, edit your tiles, and add TinyFlow. Tap the tile to dictate, then paste your copied words.",
                         color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
@@ -323,12 +335,7 @@ private fun Home(
                                 modifier = Modifier.padding(top = 8.dp))
                         }
                     } else {
-                        OutlinedTextField(value = draft, onValueChange = { draft = it }, minLines = 3,
-                            placeholder = { Text("Tap to open your keyboard") }, modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(20.dp))
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            TextButton(onClick = { tick(); draft = "" }, enabled = draft.isNotEmpty()) { Text("Clear") }
-                        }
+                        DictationField(draft, { draft = it }, tick)
                         Text("Drag right away to move the bubble. Drop it on the sleep icon to snooze for 10 minutes.",
                             color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                     }
@@ -364,6 +371,16 @@ private fun Home(
         confirmButton = { TextButton(onClick = { consent = false; openAccessibility() }) { Text("Agree and continue") } },
         dismissButton = { TextButton(onClick = { consent = false }) { Text("Cancel") } }
     )
+}
+
+@Composable
+private fun DictationField(draft: String, onDraftChange: (String) -> Unit, tick: () -> Unit) {
+    OutlinedTextField(value = draft, onValueChange = onDraftChange, minLines = 3,
+        placeholder = { Text("Tap to open your keyboard") }, modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        TextButton(onClick = { tick(); onDraftChange("") }, enabled = draft.isNotEmpty()) { Text("Clear") }
+    }
 }
 
 @Composable

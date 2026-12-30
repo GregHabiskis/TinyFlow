@@ -9,6 +9,14 @@ import java.security.MessageDigest
 import java.util.zip.GZIPOutputStream
 
 class TranscriptTest {
+    @Test fun longDictationSurvivesRepeatedPauses() {
+        val text = Transcript()
+        repeat(100) {
+            text.accept("""[{"type":"commit","words":[{"text":"speech"}]},{"type":"eou"}]""")
+        }
+        assertEquals(List(100) { "speech" }.joinToString(" "), text.toString())
+    }
+
     @Test fun partialAndPauseNeverInsert() {
         val text = Transcript()
         text.accept("""[{"type":"partial","open":[{"text":"wrong"}]},{"type":"eou"}]""")

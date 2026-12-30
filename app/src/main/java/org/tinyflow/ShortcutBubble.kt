@@ -2,9 +2,7 @@
 package org.tinyflow
 
 import android.content.Context
-import android.os.Handler
 import android.os.IBinder
-import android.os.Looper
 import android.view.WindowManager
 
 /** One hands-free recording, attached to the caller's own window. */
@@ -16,11 +14,9 @@ internal class ShortcutBubble(
 ) : AutoCloseable {
     private val engine = DictationEngine(context)
     private val sounds = InteractionSounds(context)
-    private val main = Handler(Looper.getMainLooper())
     private var ownsHost = false
     private var closed = false
     private var processing = false
-    private val timeout = Runnable { finish() }
     private val bubble = FloatingBubble(context, start = {}, finish = ::finish,
         hostToken = token, cancel = ::cancel)
 
@@ -36,7 +32,6 @@ internal class ShortcutBubble(
             return cancel()
         }
         sounds.play(Cue.START)
-        main.postDelayed(timeout, 5 * 60_000L)
         engine.dictate(bubble::level, { text ->
             if (!processing || text.isBlank()) cancel()
             else {
@@ -49,7 +44,6 @@ internal class ShortcutBubble(
     private fun finish() {
         if (closed || processing) return
         processing = true
-        main.removeCallbacks(timeout)
         bubble.processing()
         engine.finish()
         sounds.play(Cue.ACCEPT)
@@ -65,7 +59,6 @@ internal class ShortcutBubble(
     override fun close() {
         if (closed) return
         closed = true
-        main.removeCallbacks(timeout)
         engine.close()
         bubble.detach()
         sounds.close()

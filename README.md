@@ -104,6 +104,7 @@ Tools like **Wispr Flow** proved how effortless voice-first typing can feel — 
 - **Fast & fluid gestures** — Hold to talk, tap or slide inward to lock hands-free mode, drag down to cancel, or snooze for 10 minutes with shake-to-wake.
 - **Deeply customizable** — Tune idle & recording colors independently (presets or any hex code), background opacity, bubble size, side gap, edge snapping, haptics, and sound cues.
 - **HeliBoard mic button** — Enable *TinyFlow Voice Input* in Android's keyboard settings and keep HeliBoard as your default. Its microphone opens TinyFlow's floating bubble. Confirm to insert at the cursor and return to HeliBoard.
+- **Quick Settings** — Add the TinyFlow tile and tap it to dictate with the same floating bubble. Confirm to copy the transcript, or cancel to leave the clipboard unchanged.
 
 ---
 

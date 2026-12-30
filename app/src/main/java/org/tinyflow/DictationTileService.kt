@@ -10,9 +10,9 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 
 /**
- * Quick Settings tile: opens the dictate panel. The transcript is copied
+ * Quick Settings tile: opens the dictation bubble. The transcript is copied
  * to the clipboard (there is no editor on the other end of a QS tap).
- * Lights up while the panel or the voice IME is recording.
+ * Lights up while the bubble or the voice IME is recording.
  */
 class DictationTileService : TileService() {
     override fun onStartListening() {
@@ -34,9 +34,8 @@ class DictationTileService : TileService() {
     override fun onClick() {
         super.onClick()
         val launch = Runnable {
-            val intent = Intent(this, DictateActivity::class.java)
+            val intent = Intent(this, TileDictateActivity::class.java)
                 .setAction(DictateActivity.ACTION_DICTATE)
-                .putExtra(DictateActivity.EXTRA_MODE, DictateActivity.MODE_TILE)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             if (Build.VERSION.SDK_INT >= 34) {
                 val pending = PendingIntent.getActivity(

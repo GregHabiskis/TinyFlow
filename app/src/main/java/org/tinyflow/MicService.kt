@@ -21,6 +21,7 @@ import kotlin.math.sqrt
 interface DictationController {
     fun prime() {}
     fun discardPrime() {}
+    fun switchLanguage(): Boolean = false
     fun dictate(level: (Float) -> Unit, result: (String) -> Unit, error: (String) -> Unit)
     fun finish()
     fun cancel()
@@ -48,9 +49,8 @@ internal object DictationHost {
 }
 
 /** One queue per touch. No inference or persistence until a tap or hold is confirmed. */
-private class Capture(val id: Long) {
-    val frames = ArrayBlockingQueue<ShortArray>(200)
-    val eos = ShortArray(0)
+private class Capture(val id: Long, @Volatile var language: Language) {
+    val frames = ArrayBlockingQueue<AudioFrame>(200)
     var level: ((Float) -> Unit)? = null
     var error: ((String) -> Unit)? = null
     var failure: String? = null
@@ -77,6 +77,7 @@ internal class DictationEngine(
     @Volatile private var generation = 0L
     private var listening = false
     private var pending: Capture? = null
+    private var active: Capture? = null
     private var gateHeld = false
     private val expirePrime = Runnable { discardPrime() }
 
@@ -95,7 +96,7 @@ internal class DictationEngine(
 
     override fun prime() {
         if (pending != null || listening) return
-        val stream = Capture(++generation)
+        val stream = Capture(++generation, pack.language)
         pending = stream
         main.postDelayed(expirePrime, 1000)
         recording = true
@@ -139,14 +140,14 @@ internal class DictationEngine(
                     var power = 0.0
                     for (i in 0 until n) power += frame[i].toDouble() * frame[i]
                     val amplitude = (sqrt(power / n) / 4500).coerceAtMost(1.0).toFloat()
-                    frames.add(if (n == frame.size) frame else frame.copyOf(n))
+                    frames.add(AudioFrame(stream.language, if (n == frame.size) frame else frame.copyOf(n)))
                     main.post { if (id == generation && recording) stream.level?.invoke(amplitude) }
                 }
             } catch (_: RuntimeException) {
                 fail("Microphone unavailable. Check access or close other recording apps.")
             } finally {
                 recorder?.release()
-                frames.offer(stream.eos)
+                frames.offer(AudioFrame(stream.language, null))
             }
         }
     }
@@ -171,7 +172,7 @@ internal class DictationEngine(
         }
         stream.level = level
         stream.error = error
-        val selectedPack = pack
+        active = stream
         setListening(true)
         val id = stream.id
         fun fail(message: String) {
@@ -185,14 +186,15 @@ internal class DictationEngine(
         inference.execute {
             if (id != generation) return@execute
             try {
-                // Decoder ownership stays on the inference thread, including during a language change.
-                if (decoderLanguage != selectedPack.language) {
-                    decoder?.close()
-                    decoder = null
-                    decoderLanguage = selectedPack.language
+                val text = transcribeSegments(stream.frames::take, { generation != id }) { language, next ->
+                    if (decoderLanguage != language) {
+                        decoder?.close()
+                        decoder = null
+                        decoderLanguage = language
+                    }
+                    val engine = decoder ?: Decoder(Models.pack(appContext, language)).also { decoder = it }
+                    engine.transcribe(next) { generation != id }
                 }
-                val engine = decoder ?: Decoder(selectedPack).also { decoder = it }
-                val text = engine.transcribe({ stream.frames.take().takeUnless { it === stream.eos } }, { generation != id })
                 main.post {
                     if (id == generation) {
                         releaseGate()
@@ -209,7 +211,17 @@ internal class DictationEngine(
         }
     }
 
+    override fun switchLanguage(): Boolean {
+        val stream = active ?: return false
+        if (!recording || stream.id != generation) return false
+        val next = Models.cycle(appContext, stream.language) ?: return false
+        stream.language = next
+        onListeningChanged(true)
+        return true
+    }
+
     override fun finish() {
+        active = null
         recording = false
         setListening(false)
     }
@@ -223,6 +235,7 @@ internal class DictationEngine(
     }
 
     fun close() {
+        active = null
         generation++
         recording = false
         releaseGate()
@@ -292,6 +305,7 @@ class MicService : Service(), DictationController {
     }
 
     override fun prime() = engine.prime()
+    override fun switchLanguage() = engine.switchLanguage()
     override fun discardPrime() = engine.discardPrime()
     override fun dictate(level: (Float) -> Unit, result: (String) -> Unit, error: (String) -> Unit) =
         engine.dictate(level, result, error)

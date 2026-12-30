@@ -38,9 +38,36 @@ internal object Models {
     }
 
     fun select(context: Context, language: Language) {
-        context.getSharedPreferences("models", Context.MODE_PRIVATE).edit { putString("language", language.code) }
+        val prefs = context.getSharedPreferences("models", Context.MODE_PRIVATE)
+        val previous = selected(context)
+        val choices = choices(context).toMutableList()
+        if (pack(context, previous).ready && choices.none { it.shortCode == previous.shortCode }) choices.add(previous)
+        val index = choices.indexOfFirst { it.shortCode == language.shortCode }
+        if (index < 0) choices.add(language) else choices[index] = language
+        prefs.edit {
+            putString("language", language.code)
+            putString("choices", choices.joinToString(",") { it.code })
+        }
         current.value = language
         download.value = null
+    }
+
+    private fun choices(context: Context): List<Language> {
+        val codes = context.getSharedPreferences("models", Context.MODE_PRIVATE)
+            .getString("choices", null) ?: return emptyList()
+        return codes.split(',').mapNotNull { code -> Language.entries.find { it.code == code } }
+    }
+
+    fun cycle(context: Context, active: Language): Language? {
+        if (download.value?.let { it.error == null } == true) return null
+        val root = pack(context, active).root
+        val files = root.list()?.toSet() ?: return null
+        val ready = Language.entries.filter { it.model.name in files }
+        val next = nextLanguage(active, choices(context), ready) ?: return null
+        if (!pack(context, next).ready) return null
+        context.getSharedPreferences("models", Context.MODE_PRIVATE).edit { putString("language", next.code) }
+        current.value = next
+        return next
     }
 
     fun pack(context: Context, language: Language = selected(context)) =

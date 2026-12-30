@@ -17,6 +17,7 @@ import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ImageView
+import android.widget.TextView
 import androidx.core.content.edit
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -30,6 +31,7 @@ internal class FloatingBubble(
     private val discardPrime: () -> Unit = {},
     private val snooze: () -> Unit = {},
     private val hostToken: android.os.IBinder? = null,
+    private val switchLanguage: () -> Language? = { null },
     private val cancel: () -> Unit
 ) {
     companion object {
@@ -66,7 +68,8 @@ internal class FloatingBubble(
     private var diameter = size
     private val gap = dp(6)
     private val meterWidth = dp(98)
-    private val wide = size * 2 + meterWidth + gap * 2
+    private val holdWidth = size * 2 + meterWidth + gap * 2
+    private val wide = holdWidth + size + gap
     private var ink = Color.WHITE
     private fun capsule(fill: Int) = GradientDrawable().apply {
         cornerRadius = size.toFloat()
@@ -132,6 +135,20 @@ internal class FloatingBubble(
     private val idle = button("Start dictation", R.drawable.ic_bubble, start)
     private val discard = button("Cancel dictation", R.drawable.ic_cancel, cancel)
     private val confirm = button("Finish and insert dictation", R.drawable.ic_done, finish)
+    private val language = TextView(context).apply {
+        gravity = Gravity.CENTER
+        textSize = 14f
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        isSoundEffectsEnabled = false
+        setOnClickListener {
+            BubbleStyle.tick(this, prefs)
+            switchLanguage()?.let { showLanguage(it) }
+        }
+    }
+    private fun showLanguage(selected: Language) {
+        language.text = selected.shortCode
+        language.contentDescription = "Language: ${selected.label}. Switch language"
+    }
     private var locking = false
     private var swipe = 0f
     private val meter = object : View(context) {
@@ -201,6 +218,7 @@ internal class FloatingBubble(
     private val controls = LinearLayout(context).apply {
         gravity = Gravity.CENTER_VERTICAL
         addView(discard, size, size)
+        addView(language, LinearLayout.LayoutParams(size, size).apply { leftMargin = gap })
         addView(meter)
         addView(confirm, LinearLayout.LayoutParams(size, size).apply { leftMargin = gap })
         addView(finishing, LinearLayout.LayoutParams(wide - size - gap, size).apply { leftMargin = gap })
@@ -228,6 +246,7 @@ internal class FloatingBubble(
         resetTouch()
         controls.layoutDirection = View.LAYOUT_DIRECTION_LTR
         discard.visibility = View.VISIBLE
+        language.visibility = View.GONE
         meter.visibility = View.GONE
         confirm.visibility = View.GONE
         finishing.visibility = View.VISIBLE
@@ -251,11 +270,18 @@ internal class FloatingBubble(
 
     private fun layoutRecording() {
         val held = gesture.holding
+        if (!held) showLanguage(Models.selected(context))
         meter.layoutParams = LinearLayout.LayoutParams(
             if (held) LayoutParams.MATCH_PARENT else meterWidth, size
         ).apply { leftMargin = if (held) 0 else gap }
         discard.visibility = if (held) View.GONE else View.VISIBLE
+        language.visibility = if (held) View.GONE else View.VISIBLE
         confirm.visibility = if (held) View.GONE else View.VISIBLE
+        if (active && params.width != (if (held) holdWidth else wide)) {
+            params.width = if (held) holdWidth else wide
+            updateHorizontalBounds()
+            place()
+        }
     }
 
     private fun applyStyle() {
@@ -266,7 +292,9 @@ internal class FloatingBubble(
         idle.layoutParams = FrameLayout.LayoutParams(diameter, diameter, Gravity.CENTER)
         idle.scaleType = ImageView.ScaleType.FIT_CENTER
         idle.setPaddingRelative(diameter / 4, diameter / 4, diameter / 4, diameter / 4)
-        params.width = if (active) wide else diameter
+        params.width = if (active) {
+            if (gesture.holding) holdWidth else wide
+        } else diameter
         params.height = if (active) size else diameter
         updateHorizontalBounds()
         val surface = prefs.getInt(BubbleStyle.BUBBLE, Color.BLACK)
@@ -279,6 +307,8 @@ internal class FloatingBubble(
             ink = BubbleStyle.ink(control)
             discard.setColorFilter(ink)
             confirm.setColorFilter(ink)
+            language.setTextColor(ink)
+            language.background = capsule(glass)
             confirm.background = capsule(glass)
             (finishing.getChildAt(0) as ProgressBar).indeterminateTintList =
                 android.content.res.ColorStateList.valueOf(ink)
@@ -437,7 +467,7 @@ internal class FloatingBubble(
     private fun clearTarget() {
         if (!revealed) return
         dismissTarget()
-        if (active) params.width = wide
+        if (active) params.width = if (gesture.holding) holdWidth else wide
         place()
     }
 

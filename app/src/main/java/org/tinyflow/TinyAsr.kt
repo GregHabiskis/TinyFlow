@@ -40,6 +40,28 @@ internal class Transcript {
     override fun toString() = text.toString().trim()
 }
 
+internal data class AudioFrame(val language: Language, val pcm: ShortArray?)
+
+/** A language boundary ends the decoder session, not the microphone session.
+ * Keep the first frame in the new language for the next decoder. */
+internal fun transcribeSegments(
+    take: () -> AudioFrame,
+    cancelled: () -> Boolean,
+    decode: (Language, () -> ShortArray?) -> String
+): String {
+    val parts = mutableListOf<String>()
+    var frame = take()
+    while (frame.pcm != null && !cancelled()) {
+        val language = frame.language
+        val text = decode(language) {
+            if (frame.language != language || frame.pcm == null) null
+            else frame.pcm.also { frame = take() }
+        }
+        if (text.isNotBlank()) parts.add(text)
+    }
+    return if (cancelled()) "" else parts.joinToString(" ")
+}
+
 /** The owning service serializes all calls, including cleanup, on one decoder thread. */
 internal class Decoder(private val pack: Pack) : Closeable {
     private var model = TinyAsr.load(pack.asr.path, pack.vad.path, pack.para.path)

@@ -22,7 +22,8 @@ internal class ShortcutBubble(
     private var processing = false
     private val timeout = Runnable { finish() }
     private val bubble = FloatingBubble(context, start = {}, finish = ::finish,
-        hostToken = token, cancel = ::cancel)
+        hostToken = token, switchLanguage = { if (engine.switchLanguage()) Models.selected(context) else null },
+        cancel = ::cancel)
 
     fun start() {
         if (closed || ownsHost) return

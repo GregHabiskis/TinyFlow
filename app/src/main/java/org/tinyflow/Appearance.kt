@@ -13,6 +13,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.res.painterResource
@@ -171,6 +172,7 @@ private fun Adjust(name: String, value: Int, unit: String, range: IntRange, step
 internal fun Preview(diameter: Int, idle: Int, opacity: Int, live: Int, recordingOpacity: Int, right: Boolean, mode: Int? = null) {
     val fill = Color(BubbleStyle.fill(live, recordingOpacity))
     val ink = Color(BubbleStyle.ink(live))
+    val language = Models.selected(LocalContext.current).shortCode
     Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xffb8d5c9),
         Color(0xff8997aa), Color(0xff394556))), RoundedCornerShape(24.dp)).padding(vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -181,9 +183,14 @@ internal fun Preview(diameter: Int, idle: Int, opacity: Int, live: Int, recordin
                     tint = if (BubbleStyle.ink(idle) == android.graphics.Color.BLACK) Color.Black else Color.Unspecified)
             }
         }
-        if (mode == null || mode == 1) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (mode == null || mode == 1) Row(Modifier.padding(horizontal = 10.dp)
+            .horizontalScroll(rememberScrollState()).width(272.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Icon(painterResource(R.drawable.ic_cancel), null, Modifier.size(52.dp).background(fill, CircleShape)
                 .padding(14.dp), tint = ink)
+            Box(Modifier.size(52.dp).background(fill, CircleShape),
+                contentAlignment = Alignment.Center) {
+                Text(language, color = ink, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+            }
             Canvas(Modifier.size(98.dp, 52.dp).background(fill, CircleShape)) {
                 listOf(2,5,10,6,13,9,4,8,4,2).forEachIndexed { i, h ->
                     val x = 14.dp.toPx() + (i + 1) * (size.width - 28.dp.toPx()) / 11f

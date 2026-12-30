@@ -120,7 +120,8 @@ class BubbleService : AccessibilityService() {
         super.onServiceConnected()
         if (bubble != null) return
         sounds = InteractionSounds(this)
-        bubble = FloatingBubble(this, ::beginDictation, ::finishDictation, ::prime, ::discardPrime, ::snooze) {
+        bubble = FloatingBubble(this, ::beginDictation, ::finishDictation, ::prime, ::discardPrime, ::snooze,
+            switchLanguage = { if (MicService.running.value?.switchLanguage() == true) Models.selected(this) else null }) {
             if (session.active) {
                 cancelDictation()
                 sounds?.play(Cue.CANCEL)

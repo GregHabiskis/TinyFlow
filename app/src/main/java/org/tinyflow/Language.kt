@@ -140,6 +140,7 @@ internal enum class Language(val code: String, val label: String, pack: String) 
     VI("vi", "Vietnamese", "vi");
 
     val model = packs.getValue(pack)
+    val shortCode get() = code.take(2).uppercase()
     val nativeName: String by lazy {
         val locale = java.util.Locale.forLanguageTag(code.substringBefore('-').substringBefore('_'))
         locale.getDisplayLanguage(locale)
@@ -149,4 +150,15 @@ internal enum class Language(val code: String, val label: String, pack: String) 
         val q = query.trim()
         return label.contains(q, true) || code.equals(q, true) || nativeName.contains(q, true)
     }
+}
+
+/** Prefer explicitly selected languages. Older installs only saved the last
+ * language, so fall back to offline choices until a second one is selected. */
+internal fun nextLanguage(active: Language, chosen: List<Language>, ready: List<Language>): Language? {
+    if (active !in ready) return null
+    val preferred = chosen.filter { it in ready }.distinctBy { it.shortCode }
+    val options = if (preferred.size >= 2 && active in preferred) preferred
+        else (preferred + ready.distinctBy { it.model } + ready).distinctBy { it.shortCode }
+    val index = options.indexOfFirst { it.shortCode == active.shortCode }
+    return if (index < 0 || options.size < 2) null else options[(index + 1) % options.size]
 }

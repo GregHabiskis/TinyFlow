@@ -148,14 +148,18 @@ class DictateActivity : ComponentActivity() {
                 cornerRadius = dp(24).toFloat()
                 setColor(fill)
             }
-            addView(status, LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
-            addView(transcript, LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
-            addView(row, LayoutParams.MATCH_PARENT, dp(56))
+            addView(status, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(transcript, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(row, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(56)))
         }
         val root = android.widget.FrameLayout(this).apply {
             setBackgroundColor(Color.argb(140, 0, 0, 0))
             addView(card, android.widget.FrameLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER
             ).apply { setMargins(dp(24), dp(24), dp(24), dp(24)) })
         }
         setContentView(root)

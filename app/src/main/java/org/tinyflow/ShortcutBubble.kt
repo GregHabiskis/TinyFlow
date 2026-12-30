@@ -2,7 +2,9 @@
 package org.tinyflow
 
 import android.content.Context
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.view.WindowManager
 
 /** One hands-free recording, attached to the caller's own window. */
@@ -14,23 +16,34 @@ internal class ShortcutBubble(
 ) : AutoCloseable {
     private val engine = DictationEngine(context)
     private val sounds = InteractionSounds(context)
+    private val main = Handler(Looper.getMainLooper())
     private var ownsHost = false
     private var closed = false
     private var processing = false
-    private val bubble = FloatingBubble(context, start = {}, finish = ::finish,
-        hostToken = token, cancel = ::cancel)
+    private var started = false
+    private val bubble: FloatingBubble = FloatingBubble(context, start = ::record, finish = ::finish,
+        hostToken = token,
+        cancel = ::cancel)
 
-    fun start() {
+    fun start(requireTap: Boolean = false) {
         if (closed || ownsHost) return
         ownsHost = DictationHost.active.compareAndSet(false, true)
         if (!ownsHost || DictationGate.shared.isHeld) return cancel()
         try {
             bubble.prepare()
-            bubble.listening(true)
             bubble.show()
         } catch (_: WindowManager.BadTokenException) {
             return cancel()
         }
+        // Only unaccepted requests from external apps expire, never a recording.
+        if (requireTap) main.postDelayed(::cancel, 30_000L) else record()
+    }
+
+    private fun record() {
+        if (closed || started) return
+        started = true
+        main.removeCallbacksAndMessages(null)
+        bubble.listening(true)
         sounds.play(Cue.START)
         engine.dictate(bubble::level, { text ->
             if (!processing || text.isBlank()) cancel()
@@ -59,6 +72,7 @@ internal class ShortcutBubble(
     override fun close() {
         if (closed) return
         closed = true
+        main.removeCallbacksAndMessages(null)
         engine.close()
         bubble.detach()
         sounds.close()

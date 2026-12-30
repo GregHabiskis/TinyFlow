@@ -119,7 +119,7 @@ Grab the latest **Beta APK** from [**GitHub Releases**](https://github.com/apowa
 4. **Turn on bubble** — Focus any text field with your keyboard open and start dictating.
 
 > [!TIP]
-> **Sideloading on Android 13+:** Android may restrict accessibility services for sideloaded APKs. If the toggle is grayed out in Accessibility Settings, open **App info → ⋮ (top right) → Allow restricted settings** first, then return to Accessibility Settings.
+> **Sideloading on Android 13+:** Android may restrict accessibility services for sideloaded APKs. If the toggle is grayed out in Accessibility Settings, open **App info → ⋮ (top right) → Allow restricted settings** first, then return to Accessibility Settings. Google Play Protect may also flag sideloaded builds because the accessibility service and voice keyboard are sensitive capabilities — check the developer's published checksum, then choose **More details → Install anyway**.
 
 ---
 

@@ -11,6 +11,7 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.widget.Toast
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.util.concurrent.Executors
@@ -20,14 +21,16 @@ import kotlin.math.sqrt
 interface DictationController {
     fun prime() {}
     fun discardPrime() {}
-    fun dictate(level: (Float) -> Unit, result: (String) -> Unit, error: (String) -> Unit)
+    fun dictate(level: (Float) -> Unit, result: (String) -> Unit, error: (String) -> Unit,
+                partial: (String, Int) -> Unit = { _, _ -> })
     fun finish()
     fun cancel()
 }
 
 /** One queue per touch. No inference or persistence until a tap or hold is confirmed. */
 private class Capture(val id: Long) {
-    val frames = ArrayBlockingQueue<ShortArray>(200)
+    // 250 × 40 ms (640 samples) = 10 s headroom, matching TinyASR's native 40 ms frame.
+    val frames = ArrayBlockingQueue<ShortArray>(250)
     val eos = ShortArray(0)
     var level: ((Float) -> Unit)? = null
     var error: ((String) -> Unit)? = null
@@ -39,6 +42,7 @@ class MicService : Service(), DictationController {
         private const val CHANNEL = "bubble"
         private const val STOP = "org.tinyflow.STOP"
         private const val RATE = 16000
+        private const val FRAME_SAMPLES = 640
     }
 
     private val capture = Executors.newSingleThreadExecutor()
@@ -133,7 +137,7 @@ class MicService : Service(), DictationController {
                 audio.startRecording()
                 check(audio.recordingState == AudioRecord.RECORDSTATE_RECORDING)
                 while (generation == id && recording) {
-                    val frame = ShortArray(RATE / 20)
+                    val frame = ShortArray(FRAME_SAMPLES)
                     val n = audio.read(frame, 0, frame.size)
                     check(n > 0)
                     if (frames.remainingCapacity() <= 1) {
@@ -159,7 +163,8 @@ class MicService : Service(), DictationController {
         if (pending != null) cancel()
     }
 
-    override fun dictate(level: (Float) -> Unit, result: (String) -> Unit, error: (String) -> Unit) {
+    override fun dictate(level: (Float) -> Unit, result: (String) -> Unit, error: (String) -> Unit,
+                         partial: (String, Int) -> Unit) {
         if (pending == null) prime()
         val stream = pending ?: return error("Microphone is busy.")
         pending = null
@@ -183,7 +188,21 @@ class MicService : Service(), DictationController {
                     decoderLanguage = selectedPack.language
                 }
                 val engine = decoder ?: Decoder(selectedPack).also { decoder = it }
-                val text = engine.transcribe({ stream.frames.take().takeUnless { it === stream.eos } }, { generation != id })
+                var shown = ""
+                var shownCommitted = 0
+                var postedAt = 0L
+                val text = engine.transcribe({ stream.frames.take().takeUnless { it === stream.eos } }, { generation != id }) { preview, committed ->
+                    // Throttle preview updates to ~10 Hz; flush finalized commits immediately.
+                    val now = SystemClock.uptimeMillis()
+                    val committedChanged = committed != shownCommitted
+                    if ((preview != shown || committedChanged) &&
+                        (now - postedAt >= 80 || preview.isEmpty() || committedChanged)) {
+                        shown = preview
+                        shownCommitted = committed
+                        postedAt = now
+                        main.post { if (id == generation) partial(preview, committed) }
+                    }
+                }
                 main.post { if (id == generation) result(text) }
             } catch (_: Exception) {
                 decoder?.close()

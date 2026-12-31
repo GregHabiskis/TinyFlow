@@ -207,7 +207,7 @@ private fun Home(
             }
             Column(Modifier.fillMaxWidth().verticalScroll(scroll)) {
                 Spacer(Modifier.height(6.dp))
-                if (!BuildConfig.SMALLER_BUILD) {
+                if (!BuildConfig.LITE_BUILD) {
                     Surface(shape = RoundedCornerShape(28.dp), color = Ink, contentColor = Paper) {
                         Column(Modifier.fillMaxWidth()) {
                             Row(Modifier.padding(start = 22.dp, top = 16.dp, end = 18.dp),

@@ -11,7 +11,7 @@ import android.view.WindowManager
 internal class ShortcutBubble(
     context: Context,
     token: IBinder,
-    private val onResult: (String) -> Unit,
+    private val onResult: (String, Boolean) -> Delivery,
     private val onCancel: () -> Unit
 ) : AutoCloseable {
     private val engine = DictationEngine(context)
@@ -21,14 +21,19 @@ internal class ShortcutBubble(
     private var closed = false
     private var processing = false
     private var started = false
+    private var partial = false
+    private var pendingText: String? = null
+    private var copyInstead = false
     private val bubble: FloatingBubble = FloatingBubble(context, start = ::record, finish = ::finish,
         hostToken = token, switchLanguage = { if (engine.switchLanguage()) Models.selected(context) else null },
         cancel = ::cancel)
 
     fun start(requireTap: Boolean = false) {
         if (closed || ownsHost) return
+        // Publishing an active host hides the persistent bubble. Never do that to a live session.
+        if (DictationHost.busy()) return cancel()
         ownsHost = DictationHost.active.compareAndSet(false, true)
-        if (!ownsHost || DictationGate.shared.isHeld) return cancel()
+        if (!ownsHost) return cancel()
         try {
             bubble.prepare()
             bubble.show()
@@ -43,19 +48,40 @@ internal class ShortcutBubble(
         if (closed || started) return
         started = true
         main.removeCallbacksAndMessages(null)
+        BubbleService.clearRecent()
         bubble.listening(true)
         sounds.play(Cue.START)
-        engine.dictate(bubble::level, { text ->
+        engine.dictateRecoverable(bubble::level, { text ->
             if (!processing || text.isBlank()) cancel()
-            else {
-                close()
-                onResult(text)
+            else if (partial) {
+                pendingText = text
+                bubble.recovery("Keep partial text?", "Use partial transcript")
+            } else deliver(text)
+        }, { cancel() }) {
+            partial = true
+            processing = true
+            bubble.processing()
+        }
+    }
+
+    private fun deliver(text: String) {
+        when (val outcome = onResult(text, copyInstead)) {
+            Delivery.DONE -> close()
+            Delivery.INVALID -> cancel()
+            Delivery.OFFER_COPY, Delivery.RETRY_COPY -> {
+                if (closed) return
+                pendingText = text
+                copyInstead = true
+                bubble.recovery(if (outcome == Delivery.OFFER_COPY) "Copy instead?" else "Retry copy?",
+                    "Copy transcript to clipboard")
             }
-        }, { cancel() })
+        }
     }
 
     private fun finish() {
-        if (closed || processing) return
+        if (closed || !started) return
+        pendingText?.let { return deliver(it) }
+        if (processing) return
         processing = true
         bubble.processing()
         engine.finish()
@@ -72,6 +98,7 @@ internal class ShortcutBubble(
     override fun close() {
         if (closed) return
         closed = true
+        pendingText = null
         main.removeCallbacksAndMessages(null)
         engine.close()
         bubble.detach()

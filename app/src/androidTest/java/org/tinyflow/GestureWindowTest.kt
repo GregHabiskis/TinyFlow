@@ -223,9 +223,56 @@ class GestureWindowTest {
                 touch(MotionEvent.ACTION_DOWN)
                 touch(MotionEvent.ACTION_UP)
                 val controls = (root as ViewGroup).getChildAt(0) as ViewGroup
-                for (i in 0..2) assertEquals(0xCCDDDDDD.toInt(), fill(controls.getChildAt(i)))
+                val visible = (0 until controls.childCount).map { controls.getChildAt(it) }
+                    .filter { it.visibility == View.VISIBLE }
+                assertEquals(4, visible.size)
+                visible.forEach { assertEquals(0xCCDDDDDD.toInt(), fill(it)) }
                 bubble.listening(false)
                 assertEquals(0x66123456, fill(root))
+            } finally { bubble.detach() }
+        }
+    }
+
+    @Test fun partialTranscriptNeedsAnExplicitDecision() {
+        inst.runOnMainSync {
+            create()
+            try {
+                for (accept in listOf(false, true)) {
+                    actions.clear()
+                    touch(MotionEvent.ACTION_DOWN)
+                    touch(MotionEvent.ACTION_UP)
+                    bubble.processing()
+                    bubble.recovery("Keep partial text?", "Insert partial transcript")
+                    assertEquals(listOf("start"), actions)
+                    val label = if (accept) "Insert partial transcript" else "Cancel dictation"
+                    val buttons = arrayListOf<View>()
+                    root.findViewsWithText(buttons, label, View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
+                    assertTrue(buttons.single().performClick())
+                    assertEquals(listOf("start", if (accept) "finish" else "cancel"), actions)
+                    bubble.listening(false)
+                }
+            } finally { bubble.detach() }
+        }
+    }
+
+    @Test fun reloadsSavedPositionOnShowButNotDuringDrag() {
+        inst.runOnMainSync {
+            create()
+            try {
+                val settings = FloatingBubble.preferences(root.context)
+                touch(MotionEvent.ACTION_DOWN)
+                touch(MotionEvent.ACTION_MOVE, 180f)
+                val dragX = x
+                val dragY = y
+                settings.edit().putFloat("screenX", 1f).putFloat("screenY", .8f).apply()
+                bubble.show()
+                assertEquals(dragX, x)
+                assertEquals(dragY, y)
+                touch(MotionEvent.ACTION_CANCEL)
+                bubble.hide()
+                bubble.show()
+                assertEquals(1440 - root.width - gap, x)
+                assertEquals(Math.round(.8f * (3100 - root.height)), y)
             } finally { bubble.detach() }
         }
     }

@@ -103,13 +103,7 @@ class MainActivity : ComponentActivity() {
                 Home(mic, connected, service != null, voiceIme, ::allowMic, ::toggle,
                     openAccessibility = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
                     openKeyboardSettings = { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) },
-                    copy = { text ->
-                        val clip = ClipData.newPlainText("TinyFlow", text)
-                        clip.description.extras = android.os.PersistableBundle().apply {
-                            putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
-                        }
-                        getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
-                    })
+                    copy = { text -> copySensitiveText(text) })
             }
         }
     }
@@ -136,6 +130,7 @@ private fun Home(
     val language = selected ?: Models.selected(context)
     val pack = Models.pack(context, language)
     val download by Models.download.collectAsState()
+    val modelRevision by Models.invalidation.collectAsState()
     val recent by BubbleService.recent.collectAsState()
     val until by BubbleService.snoozeUntil.collectAsState()
     val snoozed = enabled && until != 0L
@@ -149,7 +144,7 @@ private fun Home(
         }
     }
     val downloading = download?.let { it.error == null } == true
-    val installed = pack.ready
+    val installed = remember(pack, modelRevision, download) { pack.ready }
     val ready = mic && connected && installed
     val keyboardReady = mic && voiceIme && installed
     var picker by remember { mutableStateOf(false) }
@@ -263,9 +258,16 @@ private fun Home(
                             Text(task?.error ?: "Download once from Hugging Face for offline use.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (task?.error != null) colors.error else colors.onSurfaceVariant)
-                            OutlinedButton(onClick = { tick(); Models.download(context, Models.pack(context, requested)) },
+                            OutlinedButton(onClick = {
+                                tick()
+                                Models.download(context, Models.pack(context, requested), task?.repairLegacy == true)
+                            },
                                 modifier = Modifier.padding(top = 10.dp).fillMaxWidth()) {
                                 Text(if (task == null) "Download ${requested.label}" else "Retry ${requested.label}")
+                            }
+                        } else if (pack.needsRepairOption) {
+                            TextButton(onClick = { tick(); Models.download(context, pack, repairLegacy = true) }) {
+                                Text("Repair older language files")
                             }
                         }
                     }
@@ -338,6 +340,14 @@ private fun Home(
                         DictationField(draft, { draft = it }, tick)
                         Text("Drag right away to move the bubble. Drop it on the sleep icon to snooze for 10 minutes.",
                             color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    if (enabled && !voiceIme) {
+                        Spacer(Modifier.height(16.dp))
+                        Surface(shape = RoundedCornerShape(22.dp)) {
+                            PermissionRow(3, "Input Method", "Enable TinyFlow as an input method", false, "Set up") {
+                                tick(); openKeyboardSettings()
+                            }
+                        }
                     }
                     Spacer(Modifier.height(16.dp))
                     recent?.let { text ->

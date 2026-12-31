@@ -24,6 +24,9 @@ class BubbleService : AccessibilityService() {
         internal val snoozeUntil = MutableStateFlow(0L)
         fun resumeBubble() { snoozeUntil.value = 0L }
         val connected = MutableStateFlow(false)
+        // Keep shortcut launches out until processing and any recovery prompt are done.
+        internal var persistentBusy = false
+            private set
         // Some custom editors ignore commitText, which has no success return value.
         val recent = MutableStateFlow<String?>(null)
         private val expiry = Handler(Looper.getMainLooper())
@@ -77,6 +80,8 @@ class BubbleService : AccessibilityService() {
     private var bubble: FloatingBubble? = null
     private var sounds: InteractionSounds? = null
     private var processing = false
+    private var awaitingRecovery = false
+    private var partialText: String? = null
     private val choreographer by lazy { Choreographer.getInstance() }
     private var scheduled = false
     private val refresh = Choreographer.FrameCallback {
@@ -240,15 +245,28 @@ class BubbleService : AccessibilityService() {
         if (pressedEditor != null && pressedEditor != current) return discardPrime()
         pressedEditor = null
         session.start(current)
+        persistentBusy = true
         timedOut = false
         clearRecent()
         bubble?.listening(true)
         sounds?.play(Cue.START)
         main.postDelayed(timeout, 5 * 60_000L)
-        mic.dictate({ bubble?.level(it) }, ::insert, ::cancelDictation)
+        mic.dictateRecoverable({ bubble?.level(it) }, { text ->
+            if (awaitingRecovery && text.isNotBlank()) {
+                partialText = text
+                bubble?.recovery("Keep partial text?", "Insert partial transcript")
+            } else insert(text)
+        }, ::cancelDictation) {
+            main.removeCallbacks(timeout)
+            timedOut = false
+            processing = true
+            awaitingRecovery = true
+            bubble?.processing()
+        }
     }
 
     private fun finishDictation() {
+        partialText?.let { return insert(it) }
         if (processing || !session.active) return
         main.removeCallbacks(timeout)
         processing = true
@@ -282,6 +300,9 @@ class BubbleService : AccessibilityService() {
     private fun cancelDictation(message: String? = null) {
         main.removeCallbacks(timeout)
         session.cancel()
+        persistentBusy = false
+        awaitingRecovery = false
+        partialText = null
         processing = false
         MicService.running.value?.cancel()
         bubble?.listening(false)

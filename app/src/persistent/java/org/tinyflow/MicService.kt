@@ -70,6 +70,9 @@ class MicService : Service(), DictationController {
     override fun discardPrime() = engine.discardPrime()
     override fun dictate(level: (Float) -> Unit, result: (String) -> Unit, error: (String) -> Unit) =
         engine.dictate(level, result, error)
+    override fun dictateRecoverable(level: (Float) -> Unit, result: (String) -> Unit,
+        error: (String) -> Unit, overloaded: () -> Unit) =
+        engine.dictateRecoverable(level, result, error, overloaded)
     override fun finish() = engine.finish()
     override fun cancel() = engine.cancel()
 

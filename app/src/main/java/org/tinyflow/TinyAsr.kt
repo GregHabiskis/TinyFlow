@@ -42,29 +42,65 @@ internal class Transcript {
 
 internal data class AudioFrame(val language: Language, val pcm: ShortArray?)
 
-/** A language boundary ends the decoder session, not the microphone session.
- * Keep the first frame in the new language for the next decoder. */
+private const val RATE = 16_000
+private const val ROTATE_AFTER_SAMPLES = 60L * RATE
+private const val PAUSE_SAMPLES = 900 * RATE / 1000
+
+private fun ShortArray.isQuiet(): Boolean {
+    var power = 0L
+    for (sample in this) {
+        val value = sample.toInt()
+        if (value !in -650..650) return false
+        power += value * value
+    }
+    return power <= size.toLong() * 200 * 200
+}
+
+/**
+ * End native full-context sessions on language changes or sustained quiet after the soft
+ * sample budget. Never force a pause boundary in continuous speech or end microphone capture.
+ */
 internal fun transcribeSegments(
     take: () -> AudioFrame,
     cancelled: () -> Boolean,
     decode: (Language, () -> ShortArray?) -> String
 ): String {
-    val parts = mutableListOf<String>()
-    var frame = take()
-    while (frame.pcm != null && !cancelled()) {
-        val language = frame.language
-        val text = decode(language) {
-            if (frame.language != language || frame.pcm == null) null
-            else frame.pcm.also { frame = take() }
+    val text = StringBuilder()
+    var pending: AudioFrame? = null
+    fun peek() = pending ?: take().also { pending = it }
+
+    while (!cancelled()) {
+        val first = peek()
+        if (cancelled() || first.pcm == null) break
+        val language = first.language
+        var samples = 0L
+        var quietSamples = 0
+        val part = decode(language) next@{
+            if (cancelled() || quietSamples >= PAUSE_SAMPLES) return@next null
+            val frame = peek()
+            if (cancelled() || frame.language != language) return@next null
+            val pcm = frame.pcm ?: return@next null
+            pending = null
+            samples += pcm.size
+            if (samples >= ROTATE_AFTER_SAMPLES) {
+                quietSamples = if (pcm.isQuiet()) quietSamples + pcm.size else 0
+            }
+            pcm
         }
-        if (text.isNotBlank()) parts.add(text)
+        if (part.isNotBlank()) {
+            if (text.isNotEmpty()) text.append(' ')
+            text.append(part)
+        }
     }
-    return if (cancelled()) "" else parts.joinToString(" ")
+    return if (cancelled()) "" else text.toString()
 }
 
 /** The owning service serializes all calls, including cleanup, on one decoder thread. */
 internal class Decoder(private val pack: Pack) : Closeable {
-    private var model = TinyAsr.load(pack.asr.path, pack.vad.path, pack.para.path)
+    private var model = run {
+        Models.verifyInstalled(pack)
+        TinyAsr.load(pack.asr.path, pack.vad.path, pack.para.path)
+    }
 
     fun transcribe(next: () -> ShortArray?, cancelled: () -> Boolean): String {
         check(model != 0L)

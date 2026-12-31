@@ -12,7 +12,7 @@ import android.service.quicksettings.TileService
 /**
  * Quick Settings tile: opens the dictation bubble. The transcript is copied
  * to the clipboard (there is no editor on the other end of a QS tap).
- * Lights up while the bubble or the voice IME is recording.
+ * This is a launch action, not a recording-state indicator.
  */
 class DictationTileService : TileService() {
     override fun onStartListening() {
@@ -23,8 +23,7 @@ class DictationTileService : TileService() {
                 this@DictationTileService, R.drawable.ic_wave
             )
             subtitle = getString(R.string.tile_subtitle)
-            state = if (DictationHost.active.value) Tile.STATE_ACTIVE
-                else Tile.STATE_INACTIVE
+            state = Tile.STATE_INACTIVE
             contentDescription = getString(R.string.tile_label)
             updateTile()
         }
@@ -34,6 +33,8 @@ class DictationTileService : TileService() {
     override fun onClick() {
         super.onClick()
         val launch = Runnable {
+            // Opening another activity would pause and cancel the current shortcut.
+            if (DictationHost.busy()) return@Runnable
             val intent = Intent(this, TileDictateActivity::class.java)
                 .setAction(DictateActivity.ACTION_DICTATE)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)

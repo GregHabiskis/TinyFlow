@@ -119,6 +119,10 @@ Grab the latest **Beta APK** from [**GitHub Releases**](https://github.com/apowa
 3. **Allow microphone access.** Use the keyboard shortcut or Quick Settings tile without enabling accessibility.
 4. **Optional persistent bubble (full build only)** — Enable the TinyFlow accessibility service and turn on the bubble to show it automatically over eligible text fields.
 
+Select each language you want to use with **Change**. The two-letter switch becomes available when at least two selected languages are installed. Downloading a shared model does not automatically add its other languages.
+
+Keyboard and tile recordings have no time limit. If the phone cannot keep up, recording stops and **Keep partial text?** lets you accept or discard the portion it decoded. If the keyboard reports that insertion failed, **Copy instead?** offers to copy that text. Nothing is copied by that prompt until you confirm.
+
 ---
 
 ## Gestures & Controls
@@ -156,7 +160,7 @@ TinyFlow is built on top of open-source speech recognition software and publicly
 | **Silero VAD (`silero_vad.onnx`)** | Bundled in [TelegramMessenger/TinyASR](https://huggingface.co/TelegramMessenger/TinyASR/tree/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models) | On-device voice activity detection | [Apache-2.0](app/src/main/assets/TinyASR-LICENSE.txt) |
 | **TinyPar (`tinypar.tpar`)** | Bundled in [TelegramMessenger/TinyASR](https://huggingface.co/TelegramMessenger/TinyASR/tree/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models) | Automatic punctuation, capitalization, and paragraph reflow | [Apache-2.0](app/src/main/assets/TinyASR-LICENSE.txt) |
 
-- **Verified downloads:** No model weights are committed to this repository or bundled in the APK. Packs download on demand over HTTPS from the pinned Hugging Face revision and are verified against pinned byte sizes and SHA-256 checksums before decompression into private `noBackupFilesDir` storage.
+- **Verified downloads:** Packs download on demand over HTTPS from the pinned Hugging Face revision. TinyFlow checks the archive size and SHA-256 before decompression, then stores a checksum of the installed file to detect later damage. If an older pack has no installed checksum, **Repair older language files** downloads verified replacements without deleting the current files first.
 - **No cloud inference:** Once a language pack is downloaded, dictation works completely offline with zero network calls.
 
 ---

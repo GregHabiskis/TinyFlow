@@ -3,13 +3,9 @@ package org.tinyflow
 
 import android.Manifest
 import android.app.KeyguardManager
-import android.content.ClipData
-import android.content.ClipDescription
-import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
-import android.os.PersistableBundle
 import android.speech.RecognizerIntent
 import android.view.View
 import android.view.WindowManager
@@ -38,7 +34,8 @@ open class DictateActivity : ComponentActivity() {
         val tileMode = this is TileDictateActivity && intent?.action == ACTION_DICTATE
         recognizeMode = intent?.action == RecognizerIntent.ACTION_RECOGNIZE_SPEECH &&
             callingActivity != null
-        if ((!tileMode && !recognizeMode) || getSystemService(KeyguardManager::class.java).isKeyguardLocked) {
+        if ((!tileMode && !recognizeMode) || DictationHost.busy() ||
+            getSystemService(KeyguardManager::class.java).isKeyguardLocked) {
             finish()
             return
         }
@@ -84,25 +81,18 @@ open class DictateActivity : ComponentActivity() {
         session.start(requireTap = recognizeMode)
     }
 
-    private fun onResult(text: String) {
-        if (finished) return
-        if (text.isBlank() || getSystemService(KeyguardManager::class.java).isKeyguardLocked) {
-            cancelAndFinish()
-            return
-        }
-        finished = true
+    private fun onResult(text: String, copyInstead: Boolean): Delivery {
+        if (finished || !resumed || text.isBlank() ||
+            getSystemService(KeyguardManager::class.java).isKeyguardLocked) return Delivery.INVALID
         if (recognizeMode) {
+            if (copyInstead) return Delivery.INVALID
             setResult(RESULT_OK, Intent().putStringArrayListExtra(
                 RecognizerIntent.EXTRA_RESULTS, arrayListOf(text)))
-        } else {
-            val clip = ClipData.newPlainText("TinyFlow", text)
-            clip.description.extras = PersistableBundle().apply {
-                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
-            }
-            getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
-        }
+        } else if (!copySensitiveText(text)) return Delivery.RETRY_COPY
+        finished = true
         closeBubble()
         finish()
+        return Delivery.DONE
     }
 
     private fun cancelAndFinish() {

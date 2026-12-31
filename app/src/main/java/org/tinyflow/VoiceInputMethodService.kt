@@ -7,14 +7,26 @@ import android.content.pm.PackageManager
 import android.inputmethodservice.InputMethodService
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 
 internal fun canCommitVoice(sameEditor: Boolean, locked: Boolean, inputType: Int?): Boolean =
     sameEditor && !locked && inputType != null && isEligible(inputType)
+
+internal data class VoiceField(val app: String, val id: Int, val name: String?) {
+    fun matchesRestart(other: VoiceField?, sameConnection: Boolean): Boolean =
+        app.isNotBlank() && this == other && (sameConnection || id > 0)
+}
+
+private fun EditorInfo.field() = VoiceField(packageName.orEmpty(), fieldId, fieldName)
 
 /** The IME owns the input connection; only the floating controls are visible. */
 class VoiceInputMethodService : InputMethodService() {
     private var bubble: ShortcutBubble? = null
     private var generation = 0L
+    private var field: VoiceField? = null
+    private var connection: InputConnection? = null
+
+    private fun unlocked() = !getSystemService(KeyguardManager::class.java).isKeyguardLocked
 
     override fun onEvaluateFullscreenMode() = false
 
@@ -28,6 +40,14 @@ class VoiceInputMethodService : InputMethodService() {
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         if (bubble != null) {
+            val next = currentInputConnection
+            // restartInput can replace the connection without moving focus. Anonymous
+            // fields need the original connection because they have no stable ID.
+            if (restarting && next != null && unlocked() && isEligible(info.inputType) &&
+                field?.matchesRestart(info.field(), next === connection) == true) {
+                connection = next
+                return
+            }
             switchBack()
             return
         }
@@ -37,20 +57,24 @@ class VoiceInputMethodService : InputMethodService() {
             if (generation != id) return@post
             val token = decor.windowToken
             val editor = currentInputConnection
-            if (token == null || editor == null || !isEligible(info.inputType) ||
-                getSystemService(KeyguardManager::class.java).isKeyguardLocked ||
+            if (token == null || editor == null || !isEligible(info.inputType) || !unlocked() ||
                 checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED ||
                 !Models.pack(this).ready) {
                 switchBack()
                 return@post
             }
-            val session = ShortcutBubble(this, token, { text ->
-                if (canCommitVoice(generation == id && editor === currentInputConnection,
-                        getSystemService(KeyguardManager::class.java).isKeyguardLocked,
-                        currentInputEditorInfo?.inputType)) {
-                    editor.commitText(text, 1)
-                }
-                switchBack()
+            field = info.field()
+            connection = editor
+            val session = ShortcutBubble(this, token, { text, copyInstead ->
+                val current = currentInputEditorInfo
+                val destination = connection
+                val same = id == generation && destination != null && destination === currentInputConnection &&
+                    field == current?.field()
+                val result = deliverVoice(canCommitVoice(same, !unlocked(), current?.inputType), copyInstead,
+                    insert = { destination?.commitText(text, 1) == true },
+                    copy = { copySensitiveText(text) })
+                if (result == Delivery.DONE && id == generation) switchBack()
+                result
             }, ::switchBack)
             bubble = session
             session.start()
@@ -59,6 +83,8 @@ class VoiceInputMethodService : InputMethodService() {
 
     private fun stop() {
         generation++
+        field = null
+        connection = null
         bubble?.close()
         bubble = null
     }

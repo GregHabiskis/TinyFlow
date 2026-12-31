@@ -14,14 +14,5 @@
         </service>
         <service android:name=".MicService" android:exported="false"
             android:foregroundServiceType="microphone" />
-        <activity android:name=".DictateActivity" android:exported="true"
-            android:theme="@style/DictateTheme"
-            android:excludeFromRecents="true"
-            android:configChanges="orientation|screenSize|keyboardHidden|uiMode">
-            <intent-filter>
-                <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-        </activity>
     </application>
 </manifest>

@@ -6,14 +6,13 @@ import android.app.KeyguardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
-import android.speech.RecognizerIntent
 import android.view.View
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 
-/** Hosts the shared floating bubble for a recognition request or a tile tap. */
-open class DictateActivity : ComponentActivity() {
+/** Hosts the shared floating bubble for a Quick Settings tile tap. */
+class TileDictateActivity : ComponentActivity() {
     companion object {
         const val ACTION_DICTATE = "org.tinyflow.DICTATE"
     }
@@ -21,7 +20,6 @@ open class DictateActivity : ComponentActivity() {
     private var bubble: ShortcutBubble? = null
     private var resumed = false
     private var started = false
-    private var recognizeMode = false
     private var finished = false
     private var attachListener: View.OnAttachStateChangeListener? = null
 
@@ -30,11 +28,7 @@ open class DictateActivity : ComponentActivity() {
         // The transparent host must not consume touches intended for other windows.
         window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
-        setResult(RESULT_CANCELED)
-        val tileMode = this is TileDictateActivity && intent?.action == ACTION_DICTATE
-        recognizeMode = intent?.action == RecognizerIntent.ACTION_RECOGNIZE_SPEECH &&
-            callingActivity != null
-        if ((!tileMode && !recognizeMode) || DictationHost.busy() ||
+        if (intent?.action != ACTION_DICTATE || DictationHost.busy() ||
             getSystemService(KeyguardManager::class.java).isKeyguardLocked) {
             finish()
             return
@@ -77,18 +71,13 @@ open class DictateActivity : ComponentActivity() {
         started = true
         val session = ShortcutBubble(this, token, ::onResult, ::cancelAndFinish)
         bubble = session
-        // An external app requesting speech recognition is not a user gesture.
-        session.start(requireTap = recognizeMode)
+        session.start()
     }
 
     private fun onResult(text: String, copyInstead: Boolean): Delivery {
         if (finished || !resumed || text.isBlank() ||
             getSystemService(KeyguardManager::class.java).isKeyguardLocked) return Delivery.INVALID
-        if (recognizeMode) {
-            if (copyInstead) return Delivery.INVALID
-            setResult(RESULT_OK, Intent().putStringArrayListExtra(
-                RecognizerIntent.EXTRA_RESULTS, arrayListOf(text)))
-        } else if (!copySensitiveText(text)) return Delivery.RETRY_COPY
+        if (!copySensitiveText(text)) return Delivery.RETRY_COPY
         finished = true
         closeBubble()
         finish()
@@ -121,5 +110,3 @@ open class DictateActivity : ComponentActivity() {
         super.onDestroy()
     }
 }
-
-class TileDictateActivity : DictateActivity()

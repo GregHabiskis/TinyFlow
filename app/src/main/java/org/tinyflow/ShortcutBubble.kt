@@ -2,9 +2,7 @@
 package org.tinyflow
 
 import android.content.Context
-import android.os.Handler
 import android.os.IBinder
-import android.os.Looper
 import android.view.WindowManager
 
 /** One hands-free recording, attached to the caller's own window. */
@@ -16,7 +14,6 @@ internal class ShortcutBubble(
 ) : AutoCloseable {
     private val engine = DictationEngine(context)
     private val sounds = InteractionSounds(context)
-    private val main = Handler(Looper.getMainLooper())
     private var ownsHost = false
     private var closed = false
     private var processing = false
@@ -28,7 +25,7 @@ internal class ShortcutBubble(
         hostToken = token, switchLanguage = { if (engine.switchLanguage()) Models.selected(context) else null },
         cancel = ::cancel)
 
-    fun start(requireTap: Boolean = false) {
+    fun start() {
         if (closed || ownsHost) return
         // Publishing an active host hides the persistent bubble. Never do that to a live session.
         if (DictationHost.busy()) return cancel()
@@ -40,14 +37,12 @@ internal class ShortcutBubble(
         } catch (_: WindowManager.BadTokenException) {
             return cancel()
         }
-        // Only unaccepted requests from external apps expire, never a recording.
-        if (requireTap) main.postDelayed(::cancel, 30_000L) else record()
+        record()
     }
 
     private fun record() {
         if (closed || started) return
         started = true
-        main.removeCallbacksAndMessages(null)
         BubbleService.clearRecent()
         bubble.listening(true)
         sounds.play(Cue.START)
@@ -99,7 +94,6 @@ internal class ShortcutBubble(
         if (closed) return
         closed = true
         pendingText = null
-        main.removeCallbacksAndMessages(null)
         engine.close()
         bubble.detach()
         sounds.close()

@@ -36,7 +36,7 @@ class DictationTileService : TileService() {
             // Opening another activity would pause and cancel the current shortcut.
             if (DictationHost.busy()) return@Runnable
             val intent = Intent(this, TileDictateActivity::class.java)
-                .setAction(DictateActivity.ACTION_DICTATE)
+                .setAction(TileDictateActivity.ACTION_DICTATE)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             if (Build.VERSION.SDK_INT >= 34) {
                 val pending = PendingIntent.getActivity(

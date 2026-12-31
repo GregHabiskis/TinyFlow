@@ -1,0 +1,19 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -eu
+if [ "${1:-}" = "--toggle" ] && command -v gdbus >/dev/null; then
+    # Avoid starting another Python/GTK process on each keypress.
+    if gdbus call --session --dest org.tinyflow.Linux --object-path /org/tinyflow/Linux \
+        --method org.gtk.Actions.Activate toggle '[]' '{}' >/dev/null 2>&1; then
+        exit 0
+    fi
+fi
+ROOT="${APPDIR:-$(dirname "$(readlink -f "$0")")}"
+export PATH="$ROOT/usr/bin:$PATH"
+export GI_TYPELIB_PATH="$ROOT/usr/lib/girepository-1.0${GI_TYPELIB_PATH:+:$GI_TYPELIB_PATH}"
+export LD_LIBRARY_PATH="$ROOT/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export GDK_BACKEND=wayland
+export TINYFLOW_DIR="$ROOT/usr/share/tinyflow"
+export MALLOC_ARENA_MAX=2
+export MALLOC_TRIM_THRESHOLD_=131072
+exec "$ROOT/usr/bin/tinyflow" "$@"

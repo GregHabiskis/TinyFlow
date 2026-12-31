@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=TinyFlow
+Comment=Offline dictation with a floating language switch
+Exec=TinyFlow
+Icon=tinyflow
+Categories=Utility;Accessibility;
+Terminal=false
+StartupNotify=false

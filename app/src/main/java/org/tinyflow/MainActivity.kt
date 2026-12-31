@@ -230,7 +230,7 @@ private fun Home(
                     }
                     Spacer(Modifier.height(12.dp))
                 }
-                if (BuildConfig.LITE_BUILD && keyboardReady) {
+                if (keyboardReady) {
                     Text("Try dictation", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(8.dp))
                     Text("Tap the field, then use your keyboard's mic to speak.",
@@ -299,7 +299,13 @@ private fun Home(
                     Text("Keyboard mic and Quick Settings do not need accessibility access.",
                         color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 } else {
-                    Text(if (snoozed) "Bubble paused" else if (enabled) "Try dictation" else if (ready) "Ready to dictate" else "Set up TinyFlow", style = MaterialTheme.typography.titleLarge,
+                    Text(when {
+                        snoozed -> "Bubble paused"
+                        enabled && keyboardReady -> "Using the bubble"
+                        enabled -> "Try dictation"
+                        ready -> "Ready to dictate"
+                        else -> "Set up TinyFlow"
+                    }, style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(8.dp))
                     Text(when {
@@ -338,7 +344,7 @@ private fun Home(
                                 modifier = Modifier.padding(top = 8.dp))
                         }
                     } else {
-                        DictationField(draft, { draft = it }, tick)
+                        if (!keyboardReady) DictationField(draft, { draft = it }, tick)
                         Text("Drag right away to move the bubble. Drop it on the sleep icon to snooze for 10 minutes.",
                             color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                     }

@@ -20,7 +20,15 @@ class LanguageSwitchTest {
         assertEquals(BN, nextLanguage(EN, selected, ready))
         assertEquals(EN, nextLanguage(BN, selected, ready))
         assertNull(nextLanguage(BN, selected, listOf(BN)))
-        assertEquals(RU, nextLanguage(EN, emptyList(), listOf(EN, RU)))
+        assertNull(nextLanguage(EN, emptyList(), listOf(EN, RU)))
+        assertNull(nextLanguage(EN, listOf(EN), listOf(EN, RU)))
+    }
+
+    @Test fun preservesExplicitVariantsAndMigratesLegacyOnce() {
+        assertNull(nextLanguage(ZH_HANT, listOf(ZH_HANT, ZH_HANS), listOf(ZH_HANT, ZH_HANS)))
+        val migrated = legacyChoices(ZH_HANT, listOf(ZH_HANS, ZH_HANT, EN, RU, BN))
+        assertEquals(listOf(ZH_HANT, EN, BN), migrated)
+        assertEquals(EN, nextLanguage(ZH_HANT, migrated, migrated))
     }
 
     @Test fun eachFrameIsDecodedOnceAcrossLanguageChanges() {

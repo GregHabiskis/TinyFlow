@@ -20,9 +20,17 @@ internal data class Pack(val root: File, val language: Language) {
     val vad = File(root, Models.vad.name)
     val para = File(root, Models.para.name)
     val ready get() = listOf(asr, vad, para).all { it.isFile && it.length() > 0 }
+    val needsRepairOption get() = listOf(asr, vad, para).any {
+        it.isFile && it.length() > 0 && !File(it.parentFile, it.name + ".sha256").exists()
+    }
 }
 
-internal data class Download(val language: Language, val percent: Int, val error: String? = null)
+internal data class Download(
+    val language: Language,
+    val percent: Int,
+    val error: String? = null,
+    val repairLegacy: Boolean = false
+)
 
 internal object Models {
     private const val REV = "0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239"
@@ -30,7 +38,11 @@ internal object Models {
     val para = ModelFile("tinypar.tpar", 714826, "cc84c450dd4e4fd84932e09f1e4154cced22ce2026a2e949d26ceeca072a4d50")
     val current = MutableStateFlow<Language?>(null)
     val download = MutableStateFlow<Download?>(null)
+    // Incremented whenever an installed file is invalidated, including shared files.
+    val invalidation = MutableStateFlow(0L)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val installLock = Any()
+    private val verified = mutableMapOf<String, List<Long>>()
 
     fun selected(context: Context): Language {
         val code = context.getSharedPreferences("models", Context.MODE_PRIVATE).getString("language", "en")
@@ -41,7 +53,8 @@ internal object Models {
         val prefs = context.getSharedPreferences("models", Context.MODE_PRIVATE)
         val previous = selected(context)
         val choices = choices(context).toMutableList()
-        if (pack(context, previous).ready && choices.none { it.shortCode == previous.shortCode }) choices.add(previous)
+        if (prefs.contains("language") && pack(context, previous).ready &&
+            choices.none { it.shortCode == previous.shortCode }) choices.add(previous)
         val index = choices.indexOfFirst { it.shortCode == language.shortCode }
         if (index < 0) choices.add(language) else choices[index] = language
         prefs.edit {
@@ -53,17 +66,30 @@ internal object Models {
     }
 
     private fun choices(context: Context): List<Language> {
-        val codes = context.getSharedPreferences("models", Context.MODE_PRIVATE)
-            .getString("choices", null) ?: return emptyList()
+        val prefs = context.getSharedPreferences("models", Context.MODE_PRIVATE)
+        val codes = prefs.getString("choices", null)
+        if (codes == null) {
+            if (!prefs.contains("language")) return emptyList()
+            // Legacy preferences did not record choices. Preserve the exact active variant,
+            // and infer at most one default language per other installed model.
+            val active = selected(context)
+            val inferred = legacyChoices(active, Language.entries.filter { pack(context, it).ready })
+            prefs.edit { putString("choices", inferred.joinToString(",") { it.code }) }
+            return inferred
+        }
         return codes.split(',').mapNotNull { code -> Language.entries.find { it.code == code } }
     }
 
+    fun canCycle(context: Context, active: Language): Boolean =
+        download.value?.let { it.error == null } != true &&
+            choices(context).let { chosen ->
+                nextLanguage(active, chosen, chosen.filter { pack(context, it).ready }) != null
+            }
+
     fun cycle(context: Context, active: Language): Language? {
         if (download.value?.let { it.error == null } == true) return null
-        val root = pack(context, active).root
-        val files = root.list()?.toSet() ?: return null
-        val ready = Language.entries.filter { it.model.name in files }
-        val next = nextLanguage(active, choices(context), ready) ?: return null
+        val chosen = choices(context)
+        val next = nextLanguage(active, chosen, chosen.filter { pack(context, it).ready }) ?: return null
         if (!pack(context, next).ready) return null
         context.getSharedPreferences("models", Context.MODE_PRIVATE).edit { putString("language", next.code) }
         current.value = next
@@ -73,14 +99,63 @@ internal object Models {
     fun pack(context: Context, language: Language = selected(context)) =
         Pack(File(context.noBackupFilesDir, "models/$REV"), language)
 
-    fun download(context: Context, pack: Pack) {
+    /** Call on a worker thread before loading a decoder. Legacy files have no metadata
+     * and are left intact; use download's repairLegacy option to replace them. */
+    @Synchronized
+    fun verifyInstalled(pack: Pack) {
+        var valid = true
+        for (part in listOf(vad, para, pack.language.model)) {
+            val file = File(pack.root, part.name)
+            val metadata = metadata(file)
+            if (!file.isFile || file.length() == 0L) {
+                valid = false
+            } else if (metadata.exists()) {
+                val stamp = listOf(file.length(), file.lastModified(), metadata.length(), metadata.lastModified())
+                if (verified[file.absolutePath] != stamp) {
+                    val expected = try { metadata.readText().trim() } catch (_: IOException) { "" }
+                    val actual = try { digest(file) } catch (_: IOException) { "" }
+                    if (!expected.matches(Regex("[0-9a-f]{64}")) || expected != actual) {
+                        invalidate(file)
+                        valid = false
+                    } else {
+                        verified[file.absolutePath] = stamp
+                    }
+                }
+            }
+        }
+        if (!valid) throw IOException("Installed model is missing or damaged")
+    }
+
+    private fun metadata(file: File) = File(file.parentFile, file.name + ".sha256")
+
+    private fun invalidate(file: File) {
+        verified.remove(file.absolutePath)
+        if (!file.delete() && file.exists()) throw IOException("Cannot invalidate model")
+        metadata(file).delete()
+        invalidation.value = invalidation.value + 1
+    }
+
+    private fun digest(file: File): String {
+        val hash = MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered().use { input ->
+            val buffer = ByteArray(65536)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                hash.update(buffer, 0, n)
+            }
+        }
+        return hash.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    fun download(context: Context, pack: Pack, repairLegacy: Boolean = false) {
         val app = context.applicationContext
         if (download.value?.let { it.error == null } == true) return
-        val initial = Download(pack.language, 0)
+        val initial = Download(pack.language, 0, repairLegacy = repairLegacy)
         download.value = initial
         scope.launch {
             try {
-                install(pack) { download.value = initial.copy(percent = it) }
+                install(pack, repairLegacy) { download.value = initial.copy(percent = it) }
                 withContext(Dispatchers.Main) {
                     select(app, pack.language)
                 }
@@ -90,10 +165,12 @@ internal object Models {
         }
     }
 
-    @Synchronized
-    fun install(pack: Pack, progress: (Int) -> Unit = {}) {
+    fun install(pack: Pack, repairLegacy: Boolean = false, progress: (Int) -> Unit = {}) = synchronized(installLock) {
         pack.root.mkdirs()
-        val missing = listOf(vad, para, pack.language.model).filter { File(pack.root, it.name).length() == 0L }
+        val missing = listOf(vad, para, pack.language.model).filter {
+            val file = File(pack.root, it.name)
+            needsDownload(file, repairLegacy)
+        }
         val total = missing.sumOf { it.bytes }
         var done = 0L
         for (part in missing) {
@@ -143,6 +220,30 @@ internal object Models {
                 output.outputStream().buffered().use { gzip.copyTo(it, 65536) }
             }
         }
-        if (output.length() == 0L || !output.renameTo(destination)) throw IOException("Cannot install model")
+        if (output.length() == 0L) throw IOException("Cannot install model")
+        publish(output, destination, digest(output))
+    }
+
+    @Synchronized
+    private fun publish(output: File, destination: File, outputDigest: String) {
+        val meta = metadata(destination)
+        val tempMeta = File(meta.parentFile, meta.name + ".part")
+        try {
+            tempMeta.writeText(outputDigest)
+            // Remove stale metadata before publishing; an interrupted install is treated as legacy.
+            if (meta.exists() && !meta.delete()) throw IOException("Cannot replace model metadata")
+            if (!output.renameTo(destination)) throw IOException("Cannot install model")
+            if (!tempMeta.renameTo(meta)) throw IOException("Cannot install model metadata")
+            verified.remove(destination.absolutePath)
+        } finally {
+            tempMeta.delete()
+        }
     }
 }
+
+internal fun legacyChoices(active: Language, ready: List<Language>): List<Language> =
+    listOf(active) + ready.filter { it.model != active.model }.distinctBy { it.model }
+
+internal fun needsDownload(file: File, repairLegacy: Boolean): Boolean =
+    !file.isFile || file.length() == 0L ||
+        (repairLegacy && !File(file.parentFile, file.name + ".sha256").exists())

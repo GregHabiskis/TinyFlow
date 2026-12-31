@@ -15,7 +15,7 @@ import androidx.compose.ui.unit.dp
 internal fun Guide(prefs: SharedPreferences, tick: () -> Unit) {
     var mode by rememberSaveable { mutableIntStateOf(0) }
     val colors = MaterialTheme.colorScheme
-    if (BuildConfig.SHORTCUTS_ONLY) {
+    if (BuildConfig.SMALLER_BUILD) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("Using TinyFlow", style = MaterialTheme.typography.headlineSmall)

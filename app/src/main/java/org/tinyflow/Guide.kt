@@ -15,20 +15,20 @@ import androidx.compose.ui.unit.dp
 internal fun Guide(prefs: SharedPreferences, tick: () -> Unit) {
     var mode by rememberSaveable { mutableIntStateOf(0) }
     val colors = MaterialTheme.colorScheme
-    if (BuildConfig.SMALLER_BUILD) {
+    if (BuildConfig.LITE_BUILD) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text("Using TinyFlow", style = MaterialTheme.typography.headlineSmall)
+            Text("Using TinyFlow Lite", style = MaterialTheme.typography.headlineSmall)
             Text("On Main, download a language and allow microphone access. Your speech is processed on this device.",
                 color = colors.onSurfaceVariant)
             Text("Keyboard mic", style = MaterialTheme.typography.titleMedium)
-            Text("Enable TinyFlow Voice Input in Android's keyboard settings. Keep your usual keyboard as the default. In a compatible keyboard such as HeliBoard, tap the microphone, speak, then confirm to insert your words or cancel to discard them.",
+            Text("Enable TinyFlow Lite Voice Input in Android's keyboard settings. Keep your usual keyboard as the default. In a compatible keyboard such as HeliBoard, tap the microphone, speak, then confirm to insert your words or cancel to discard them.",
                 color = colors.onSurfaceVariant)
             Text("Change languages", style = MaterialTheme.typography.titleMedium)
             Text("Choose languages on Main with Change. While recording, tap the language code beside the waveform to switch languages. Words already spoken are kept.",
                 color = colors.onSurfaceVariant)
             Text("Quick Settings", style = MaterialTheme.typography.titleMedium)
-            Text("Open Quick Settings, edit your tiles, and add TinyFlow. Tap the tile, speak, then confirm to copy your words and paste them where you need them.",
+            Text("Open Quick Settings, edit your tiles, and add TinyFlow Lite. Tap the tile, speak, then confirm to copy your words and paste them where you need them.",
                 color = colors.onSurfaceVariant)
             Text("Neither option needs accessibility access.", color = colors.onSurfaceVariant)
             Spacer(Modifier.height(16.dp))

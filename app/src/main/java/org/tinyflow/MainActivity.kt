@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -70,7 +71,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun toggle(on: Boolean) {
-        if (BuildConfig.SMALLER_BUILD) return
+        if (BuildConfig.LITE_BUILD) return
         val service = Intent(this, MicService::class.java)
         if (!on) stopService(service)
         else try {
@@ -158,7 +159,7 @@ private fun Home(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(painterResource(R.drawable.ic_wave), null, Modifier.size(30.dp))
                 Spacer(Modifier.width(9.dp))
-                Text("TinyFlow", fontSize = 26.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1).sp)
+                Text(stringResource(R.string.app_name), fontSize = 26.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1).sp)
                 Spacer(Modifier.weight(1f))
                 Text(if (downloading) "Downloading" else if (installed) "Offline" else "Setup", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant,
                     modifier = Modifier.border(1.dp, colors.onSurfaceVariant.copy(alpha = .25f), CircleShape)
@@ -176,7 +177,7 @@ private fun Home(
                 Appearance(placement, tick) {
                     Surface(shape = RoundedCornerShape(20.dp)) {
                         Column {
-                            if (!BuildConfig.SMALLER_BUILD) {
+                            if (!BuildConfig.LITE_BUILD) {
                                 PreferenceSwitch("Snap to side", "Slide to the nearest edge after dragging", snap) {
                                     tick()
                                     snap = it
@@ -229,7 +230,7 @@ private fun Home(
                     }
                     Spacer(Modifier.height(12.dp))
                 }
-                if (BuildConfig.SMALLER_BUILD && keyboardReady) {
+                if (BuildConfig.LITE_BUILD && keyboardReady) {
                     Text("Try dictation", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(8.dp))
                     Text("Tap the field, then use your keyboard's mic to speak.",
@@ -273,18 +274,18 @@ private fun Home(
                     }
                 }
                 Spacer(Modifier.height(22.dp))
-                if (BuildConfig.SMALLER_BUILD) {
+                if (BuildConfig.LITE_BUILD) {
                     if (!keyboardReady) {
-                        Text("Set up TinyFlow", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                        Text("Set up ${stringResource(R.string.app_name)}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.height(8.dp))
-                        Text("Download a language and allow microphone access. Enable TinyFlow Voice Input to use a compatible keyboard's mic, or add TinyFlow to Quick Settings.",
+                        Text("Download a language and allow microphone access. Enable TinyFlow Lite Voice Input to use a compatible keyboard's mic, or add TinyFlow Lite to Quick Settings.",
                             color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
                         Spacer(Modifier.height(18.dp))
                         Surface(shape = RoundedCornerShape(22.dp)) {
                             Column {
                                 PermissionRow(1, "Microphone", "Needed to record your voice", mic, "Allow") { tick(); allowMic() }
                                 HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = colors.background, thickness = 2.dp)
-                                PermissionRow(2, "Input Method", "Enable TinyFlow as an input method", voiceIme, "Set up") {
+                                PermissionRow(2, "Input Method", "Enable TinyFlow Lite as an input method", voiceIme, "Set up") {
                                     tick(); openKeyboardSettings()
                                 }
                             }
@@ -292,7 +293,7 @@ private fun Home(
                         Spacer(Modifier.height(16.dp))
                     }
                     Text("Quick Settings", style = MaterialTheme.typography.titleMedium)
-                    Text("Open Quick Settings, edit your tiles, and add TinyFlow. Tap the tile to dictate, then paste your copied words.",
+                    Text("Open Quick Settings, edit your tiles, and add TinyFlow Lite. Tap the tile to dictate, then paste your copied words.",
                         color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                     Spacer(Modifier.height(12.dp))
                     Text("Keyboard mic and Quick Settings do not need accessibility access.",

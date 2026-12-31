@@ -15,16 +15,16 @@ android {
         targetSdk = 36
         versionCode = 13
         versionName = "0.13.0"
-        buildConfigField("boolean", "SMALLER_BUILD", "false")
+        buildConfigField("boolean", "LITE_BUILD", "false")
         ndk { abiFilters += "arm64-v8a" }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
-        create("smaller") {
+        create("lite") {
             initWith(getByName("release"))
             matchingFallbacks += "release"
-            buildConfigField("boolean", "SMALLER_BUILD", "true")
+            buildConfigField("boolean", "LITE_BUILD", "true")
         }
     }
     buildFeatures {

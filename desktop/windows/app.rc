@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+1 ICON "tinyflow.ico"
+1 24 "app.manifest"
+1 VERSIONINFO
+ FILEVERSION 0,1,0,0
+ PRODUCTVERSION 0,1,0,0
+ FILEOS 0x40004
+ FILETYPE 1
+BEGIN
+ BLOCK "StringFileInfo"
+ BEGIN
+  BLOCK "040904B0"
+  BEGIN
+   VALUE "FileDescription", "TinyFlow offline dictation"
+   VALUE "FileVersion", "0.1.0"
+   VALUE "ProductName", "TinyFlow"
+   VALUE "ProductVersion", "0.1.0"
+  END
+ END
+ BLOCK "VarFileInfo"
+ BEGIN
+  VALUE "Translation", 0x409, 1200
+ END
+END

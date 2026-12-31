@@ -101,7 +101,7 @@ Tools like **Wispr Flow** proved how effortless voice-first typing can feel — 
 
 - **Keep your keyboard** — Use the keyboard mic or Quick Settings to bring up floating controls when you need them.
 - **Automatic punctuation & formatting** — On-device voice activity detection (`Silero VAD`) and punctuation/capitalization (`TinyPar`) produce clean text ready to send.
-- **Persistent bubble (Full only)** — Hold to talk, tap or slide inward for hands-free mode, drag down to cancel, or snooze for 10 minutes with shake-to-wake.
+- **Persistent bubble (TinyFlow only)** — Hold to talk, tap or slide inward for hands-free mode, drag down to cancel, or snooze for 10 minutes with shake-to-wake.
 - **Deeply customizable** — Tune idle & recording colors independently (presets or any hex code), background opacity, bubble size, side gap, edge snapping, haptics, and sound cues.
 - **HeliBoard mic button** — Enable *TinyFlow Voice Input* in Android's keyboard settings and keep HeliBoard as your default. Its microphone opens TinyFlow's floating bubble. Confirm to insert at the cursor and return to HeliBoard.
 - **Quick Settings** — Add the TinyFlow tile and tap it to dictate with the same floating bubble. Confirm to copy the transcript, or cancel to leave the clipboard unchanged.
@@ -114,37 +114,45 @@ Grab the latest **Beta APK** from [**GitHub Releases**](https://github.com/apowa
 
 ### Which build should I use?
 
-**Smaller is recommended for most users.** It starts dictation on demand without an accessibility service or a persistent bubble. This avoids the background work of watching for text fields and may reduce battery use. The main difference is what runs on your phone, not the APK size.
+Both **TinyFlow** and **TinyFlow Lite** are available for download. **TinyFlow** is intended for users who want the optional persistent bubble. **TinyFlow Lite** is intended for users who prefer on-demand dictation without accessibility access or persistent bubble services. Both builds use the same Android app ID (`org.tinyflow`), so they cannot be installed side by side.
 
-| Feature | Smaller (`TinyFlow-smaller.apk`) | Full (`TinyFlow-release.apk`) |
+| Feature | TinyFlow (`TinyFlow.apk`) | TinyFlow Lite (`TinyFlow-Lite.apk`) |
 | :--- | :---: | :---: |
-| Offline recognition and language switching | Yes | Yes |
-| Keyboard mic and Quick Settings tile | Yes | Yes |
+| Offline speech recognition | Yes | Yes |
+| HeliBoard microphone | Yes | Yes |
+| Quick Settings tile | Yes | Yes |
 | On-demand floating controls | Yes | Yes |
-| Persistent bubble and hold-to-record | No | Optional |
-| Snooze and shake-to-wake | No | Yes |
-| Accessibility and microphone foreground services | No | Yes |
-| Notification permission | No | Optional |
-| Speech requests from other apps | No | Yes |
-
-Choose **Full** if you need the bubble to appear automatically over text fields or want other apps to request speech recognition. Both builds use the same Android app ID, so they cannot be installed side by side.
+| Mid-recording language switching | Yes | Yes |
+| Configurable recording duration | Yes | Yes |
+| Unlimited recording option | Yes | Yes |
+| Try dictation without accessibility | Yes | Yes |
+| Transcript recovery | Yes | Yes |
+| Persistent floating bubble | Optional | No |
+| Hold-to-record | Yes | No |
+| Snooze and shake-to-wake | Yes | No |
+| Accessibility service | Yes | No |
+| Microphone foreground service | Yes | No |
+| Notification permission | Optional | No |
+| External speech recognition requests | No | No |
 
 ### Quick Start
 
 1. **Install the APK** on an `arm64-v8a` device running **Android 13 or newer**.
-2. **Choose a language** — Open TinyFlow, tap **Change**, search from 94 options, and download your pack once for offline use (~30–39 MiB).
+2. **Choose a language** — Open the app, tap **Change**, search from 94 options, and download your pack once for offline use (~30–39 MiB).
 3. **Allow microphone access.** Use the keyboard shortcut or Quick Settings tile without enabling accessibility.
-4. **Optional persistent bubble (full build only)** — Enable the TinyFlow accessibility service and turn on the bubble to show it automatically over eligible text fields.
+4. **Optional persistent bubble (TinyFlow only)** — Enable the TinyFlow accessibility service and turn on the bubble to show it automatically over eligible text fields.
 
 Select each language you want to use with **Change**. The two-letter switch becomes available when at least two selected languages are installed. Downloading a shared model does not automatically add its other languages.
 
-Keyboard and tile recordings have no time limit. If the phone cannot keep up, recording stops and **Keep partial text?** lets you accept or discard the portion it decoded. If the keyboard reports that insertion failed, **Copy instead?** offers to copy that text. Nothing is copied by that prompt until you confirm.
+**Recording limit:** Keyboard mic and Quick Settings recordings default to **5 minutes** and can be set to **5 minutes**, **15 minutes**, **30 minutes**, or **Unlimited** under **Recording limit** on Main. Switching languages does not reset the timer. When a limit is reached, microphone capture stops and TinyFlow finishes processing the audio already captured, then displays **Recording limit reached** so you can confirm or discard the transcript. Nothing is automatically inserted or copied.
+
+If the phone cannot keep up, recording stops and **Keep partial text?** lets you accept or discard the portion it decoded. If the keyboard reports that insertion failed, **Copy instead?** offers to copy that text. Nothing is copied by that prompt until you confirm.
 
 ---
 
 ## Gestures & Controls
 
-In either build, tap **✓** to insert text from the keyboard mic or copy it from Quick Settings. Tap **×** to discard. The gestures below apply to the **Full** build's optional persistent bubble.
+In either build, tap **✓** to insert text from the keyboard mic or copy it from Quick Settings. Tap **×** to discard. The gestures below apply to **TinyFlow**'s optional persistent bubble.
 
 | Goal | Gesture |
 | :--- | :--- |
@@ -158,9 +166,9 @@ In either build, tap **✓** to insert text from the keyboard mic or copy it fro
 
 ## Privacy & Safety
 
-Both builds need microphone access for dictation and internet access for model downloads. **Smaller** does not monitor which text fields are focused through Android accessibility.
+Both builds need microphone access for dictation and internet access for model downloads. **TinyFlow Lite** does not monitor which text fields are focused through Android accessibility. Neither build accepts speech recognition requests from other apps.
 
-The full build also accepts speech requests from other apps. Tap the bubble to start recording and confirm to return text to the requesting app. Keyboard dictation inserts the transcript as-is without reading text around the cursor. Quick Settings copies confirmed text to the system clipboard; marking it sensitive hides previews on supported systems but does not make it private storage.
+Keyboard dictation inserts the transcript as-is without reading text around the cursor. Quick Settings copies confirmed text to the system clipboard; marking it sensitive hides previews on supported systems but does not make it private storage.
 
 - **Zero audio retention** — Audio is captured as 16 kHz mono PCM16 in memory only, streamed through a bounded queue to TinyASR, and immediately discarded. Touching the bubble pre-primes audio so early syllables aren't clipped; dragging immediately discards that buffer before decoding.
 - **Minimal accessibility scope** — The accessibility service checks window bounds, focused editor metadata, and the active input connection strictly to position the bubble and insert text. It never requests view node trees or reads surrounding text, skips password and non-text fields, and cancels immediately if focus changes or the screen locks.

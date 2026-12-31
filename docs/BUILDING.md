@@ -15,14 +15,14 @@ Set `ANDROID_HOME` (or `sdk.dir` in untracked `local.properties`). Set `ANDROID_
 
 ### Release options
 
-**Smaller** is the recommended distribution build. **Full** keeps the optional persistent bubble and external speech requests. Both use `org.tinyflow`. See the [feature comparison](../README.md#which-build-should-i-use).
+**TinyFlow** includes the optional persistent bubble. **TinyFlow Lite** excludes accessibility and persistent bubble services for on-demand dictation. Both use `org.tinyflow` and neither accepts external speech recognition requests. See the [feature comparison](../README.md#which-build-should-i-use).
 
-| Build | Gradle tasks | Unsigned output under `app/build/outputs/apk/` | Suggested signed filename |
+| Build | Gradle tasks | Unsigned output under `app/build/outputs/apk/` | Signed filename |
 | --- | --- | --- | --- |
-| Smaller | `:app:assembleSmaller :app:lintSmaller` | `smaller/app-smaller-unsigned.apk` | `TinyFlow-smaller.apk` |
-| Full | `:app:assembleRelease :app:lintRelease` | `release/app-release-unsigned.apk` | `TinyFlow-release.apk` |
+| TinyFlow | `:app:assembleRelease :app:lintRelease` | `release/app-release-unsigned.apk` | `TinyFlow.apk` |
+| TinyFlow Lite | `:app:assembleLite :app:lintLite` | `lite/app-lite-unsigned.apk` | `TinyFlow-Lite.apk` |
 
-Run the tasks with `sh gradlew` on Linux/macOS or `.\gradlew.bat` on Windows. Sign the APK before installing or distributing it. Updates require the same signing key as the installed app. The debug build uses the Full feature set.
+Run the tasks with `sh gradlew` on Linux/macOS or `.\gradlew.bat` on Windows. Sign the APK before installing or distributing it. Updates require the same signing key as the installed app. The debug build uses the TinyFlow feature set.
 
 ### Development build
 
@@ -84,7 +84,7 @@ For 15-, 30- and 60-minute runs, record `adb shell dumpsys meminfo org.tinyflow`
 | Native JNI & ASR wrapper | `app/src/main/cpp/tinyflow.c`, `TinyAsr.kt` |
 | Model catalog & verified downloads | `Language.kt`, `Models.kt` |
 | Audio capture & inference | `DictationEngine.kt`, `MicService.kt` |
-| Keyboard, tile and result delivery | `VoiceInputMethodService.kt`, `DictationTileService.kt`, `DictateActivity.kt`, `ShortcutBubble.kt`, `TranscriptDelivery.kt` |
+| Keyboard, tile and result delivery | `VoiceInputMethodService.kt`, `DictationTileService.kt`, `DictateActivity.kt`, `ShortcutBubble.kt`, `RecordingLimit.kt`, `TranscriptDelivery.kt` |
 | Accessibility overlay & session guard | `BubbleService.kt`, `Session.kt`, `ShakeDetector.kt` |
 | Floating bubble view & gestures | `FloatingBubble.kt`, `BubbleGesture.kt`, `BubbleStyle.kt`, `InteractionSounds.kt` |
 | App UI (Jetpack Compose) | `MainActivity.kt`, `Appearance.kt`, `Guide.kt`, `LanguagePicker.kt` |

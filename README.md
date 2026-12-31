@@ -122,6 +122,24 @@ Grab the latest **Beta APK** from [**GitHub Releases**](https://github.com/apowa
 
 ---
 
+## Desktop builds (experimental)
+
+| Platform | Build | Getting started |
+| :--- | :--- | :--- |
+| Linux x86-64, Niri / Wayland | `TinyFlow-x86_64.AppImage` | [Linux guide](desktop/linux/README.md) |
+| Windows 10/11 x64 | `TinyFlow-Setup.exe` with English included | [Windows guide](desktop/windows/README.md) |
+
+Press **Alt+Space** to start speaking and again to insert the transcript.
+The floating controls let you cancel or switch languages mid-sentence.
+See [desktop build instructions](desktop/README.md) for both ports.
+
+**Linux memory use:** In a paired speech test, TinyFlow returned to **8.4 MiB**
+of proportional RAM after dictation, down from **128.2 MiB** before optimization.
+In a separate idle snapshot, TinyFlow used **10.03 MiB** of proportional RAM
+plus swap versus **510.35 MiB** for Hex. Uptime and usage differed, and most
+of Hex's memory was swapped out. [Measurements and trade-offs](desktop/linux/README.md#10-mib-at-idle-including-swap)
+apply to Linux only.
+
 ## Gestures & Controls
 
 | Goal | Gesture |

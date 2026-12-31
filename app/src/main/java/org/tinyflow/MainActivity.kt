@@ -70,7 +70,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun toggle(on: Boolean) {
-        if (BuildConfig.SHORTCUTS_ONLY) return
+        if (BuildConfig.SMALLER_BUILD) return
         val service = Intent(this, MicService::class.java)
         if (!on) stopService(service)
         else try {
@@ -181,7 +181,7 @@ private fun Home(
                 Appearance(placement, tick) {
                     Surface(shape = RoundedCornerShape(20.dp)) {
                         Column {
-                            if (!BuildConfig.SHORTCUTS_ONLY) {
+                            if (!BuildConfig.SMALLER_BUILD) {
                                 PreferenceSwitch("Snap to side", "Slide to the nearest edge after dragging", snap) {
                                     tick()
                                     snap = it
@@ -208,7 +208,7 @@ private fun Home(
             }
             Column(Modifier.fillMaxWidth().verticalScroll(scroll)) {
                 Spacer(Modifier.height(6.dp))
-                if (!BuildConfig.SHORTCUTS_ONLY) {
+                if (!BuildConfig.SMALLER_BUILD) {
                     Surface(shape = RoundedCornerShape(28.dp), color = Ink, contentColor = Paper) {
                         Column(Modifier.fillMaxWidth()) {
                             Row(Modifier.padding(start = 22.dp, top = 16.dp, end = 18.dp),
@@ -234,7 +234,7 @@ private fun Home(
                     }
                     Spacer(Modifier.height(12.dp))
                 }
-                if (BuildConfig.SHORTCUTS_ONLY && keyboardReady) {
+                if (BuildConfig.SMALLER_BUILD && keyboardReady) {
                     Text("Try dictation", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(8.dp))
                     Text("Tap the field, then use your keyboard's mic to speak.",
@@ -271,7 +271,7 @@ private fun Home(
                     }
                 }
                 Spacer(Modifier.height(22.dp))
-                if (BuildConfig.SHORTCUTS_ONLY) {
+                if (BuildConfig.SMALLER_BUILD) {
                     if (!keyboardReady) {
                         Text("Set up TinyFlow", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.height(8.dp))

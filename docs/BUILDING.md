@@ -13,6 +13,19 @@ Set `ANDROID_HOME` (or `sdk.dir` in untracked `local.properties`). Set `ANDROID_
 
 ## Build
 
+### Release options
+
+**Smaller** is the recommended distribution build. **Full** keeps the optional persistent bubble and external speech requests. Both use `org.tinyflow`. See the [feature comparison](../README.md#which-build-should-i-use).
+
+| Build | Gradle tasks | Unsigned output under `app/build/outputs/apk/` | Suggested signed filename |
+| --- | --- | --- | --- |
+| Smaller | `:app:assembleSmaller :app:lintSmaller` | `smaller/app-smaller-unsigned.apk` | `TinyFlow-smaller.apk` |
+| Full | `:app:assembleRelease :app:lintRelease` | `release/app-release-unsigned.apk` | `TinyFlow-release.apk` |
+
+Run the tasks with `sh gradlew` on Linux/macOS or `.\gradlew.bat` on Windows. Sign the APK before installing or distributing it. Updates require the same signing key as the installed app. The debug build uses the Full feature set.
+
+### Development build
+
 ```powershell
 rustup target add aarch64-linux-android
 cargo install cargo-ndk --version 4.1.2 --locked

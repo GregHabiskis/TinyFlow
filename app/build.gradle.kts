@@ -15,16 +15,16 @@ android {
         targetSdk = 36
         versionCode = 13
         versionName = "0.13.0"
-        buildConfigField("boolean", "SHORTCUTS_ONLY", "false")
+        buildConfigField("boolean", "SMALLER_BUILD", "false")
         ndk { abiFilters += "arm64-v8a" }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
-        create("shortcuts") {
+        create("smaller") {
             initWith(getByName("release"))
             matchingFallbacks += "release"
-            buildConfigField("boolean", "SHORTCUTS_ONLY", "true")
+            buildConfigField("boolean", "SMALLER_BUILD", "true")
         }
     }
     buildFeatures {

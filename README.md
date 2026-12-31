@@ -99,9 +99,9 @@ Tools like **Wispr Flow** proved how effortless voice-first typing can feel — 
 
 ### Highlights
 
-- **Keep your keyboard** — A lightweight floating bubble appears only when a text field is focused, instead of replacing your keyboard.
+- **Keep your keyboard** — Use the keyboard mic or Quick Settings to bring up floating controls when you need them.
 - **Automatic punctuation & formatting** — On-device voice activity detection (`Silero VAD`) and punctuation/capitalization (`TinyPar`) produce clean text ready to send.
-- **Fast & fluid gestures** — Hold to talk, tap or slide inward to lock hands-free mode, drag down to cancel, or snooze for 10 minutes with shake-to-wake.
+- **Persistent bubble (Full only)** — Hold to talk, tap or slide inward for hands-free mode, drag down to cancel, or snooze for 10 minutes with shake-to-wake.
 - **Deeply customizable** — Tune idle & recording colors independently (presets or any hex code), background opacity, bubble size, side gap, edge snapping, haptics, and sound cues.
 - **HeliBoard mic button** — Enable *TinyFlow Voice Input* in Android's keyboard settings and keep HeliBoard as your default. Its microphone opens TinyFlow's floating bubble. Confirm to insert at the cursor and return to HeliBoard.
 - **Quick Settings** — Add the TinyFlow tile and tap it to dictate with the same floating bubble. Confirm to copy the transcript, or cancel to leave the clipboard unchanged.
@@ -111,6 +111,23 @@ Tools like **Wispr Flow** proved how effortless voice-first typing can feel — 
 ## Download
 
 Grab the latest **Beta APK** from [**GitHub Releases**](https://github.com/apowaf/TinyFlow/releases).
+
+### Which build should I use?
+
+**Smaller is recommended for most users.** It starts dictation on demand without an accessibility service or a persistent bubble. This avoids the background work of watching for text fields and may reduce battery use. The main difference is what runs on your phone, not the APK size.
+
+| Feature | Smaller (`TinyFlow-smaller.apk`) | Full (`TinyFlow-release.apk`) |
+| :--- | :---: | :---: |
+| Offline recognition and language switching | Yes | Yes |
+| Keyboard mic and Quick Settings tile | Yes | Yes |
+| On-demand floating controls | Yes | Yes |
+| Persistent bubble and hold-to-record | No | Optional |
+| Snooze and shake-to-wake | No | Yes |
+| Accessibility and microphone foreground services | No | Yes |
+| Notification permission | No | Optional |
+| Speech requests from other apps | No | Yes |
+
+Choose **Full** if you need the bubble to appear automatically over text fields or want other apps to request speech recognition. Both builds use the same Android app ID, so they cannot be installed side by side.
 
 ### Quick Start
 
@@ -122,6 +139,8 @@ Grab the latest **Beta APK** from [**GitHub Releases**](https://github.com/apowa
 ---
 
 ## Gestures & Controls
+
+In either build, tap **✓** to insert text from the keyboard mic or copy it from Quick Settings. Tap **×** to discard. The gestures below apply to the **Full** build's optional persistent bubble.
 
 | Goal | Gesture |
 | :--- | :--- |
@@ -135,7 +154,7 @@ Grab the latest **Beta APK** from [**GitHub Releases**](https://github.com/apowa
 
 ## Privacy & Safety
 
-The **shortcuts-only** build (`sh gradlew :app:assembleShortcuts`) omits the accessibility service, microphone foreground service, notification permission and public speech activity. It keeps the voice input method, Quick Settings tile and their on-demand floating controls. Both builds need microphone access for dictation and internet access for model downloads.
+Both builds need microphone access for dictation and internet access for model downloads. **Smaller** does not monitor which text fields are focused through Android accessibility.
 
 The full build also accepts speech requests from other apps. Tap the bubble to start recording and confirm to return text to the requesting app. Keyboard dictation inserts the transcript as-is without reading text around the cursor. Quick Settings copies confirmed text to the system clipboard; marking it sensitive hides previews on supported systems but does not make it private storage.
 

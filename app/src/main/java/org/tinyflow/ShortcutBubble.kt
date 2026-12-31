@@ -2,7 +2,9 @@
 package org.tinyflow
 
 import android.content.Context
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.view.WindowManager
 
 /** One hands-free recording, attached to the caller's own window. */
@@ -14,16 +16,30 @@ internal class ShortcutBubble(
 ) : AutoCloseable {
     private val engine = DictationEngine(context)
     private val sounds = InteractionSounds(context)
+    private val main = Handler(Looper.getMainLooper())
     private var ownsHost = false
     private var closed = false
-    private var processing = false
-    private var started = false
-    private var partial = false
-    private var pendingText: String? = null
     private var copyInstead = false
+    private val timer = object : ShortcutTimer {
+        override fun schedule(delayMs: Long, action: () -> Unit): () -> Unit {
+            val task = Runnable(action)
+            main.postDelayed(task, delayMs)
+            return { main.removeCallbacks(task) }
+        }
+    }
     private val bubble: FloatingBubble = FloatingBubble(context, start = ::record, finish = ::finish,
         hostToken = token, switchLanguage = { if (engine.switchLanguage()) Models.selected(context) else null },
         cancel = ::cancel)
+    private val session = ShortcutSession(
+        limit = RecordingLimit.selected(context),
+        timer = timer,
+        onProcessing = bubble::processing,
+        onStopCapture = engine::finish,
+        onOfferRecovery = bubble::recovery,
+        onDeliver = ::deliver,
+        onCancel = ::cancel,
+        onAcceptSound = { sounds.play(Cue.ACCEPT) }
+    )
 
     fun start() {
         if (closed || ownsHost) return
@@ -41,47 +57,30 @@ internal class ShortcutBubble(
     }
 
     private fun record() {
-        if (closed || started) return
-        started = true
+        if (closed) return
         BubbleService.clearRecent()
         bubble.listening(true)
         sounds.play(Cue.START)
-        engine.dictateRecoverable(bubble::level, { text ->
-            if (!processing || text.isBlank()) cancel()
-            else if (partial) {
-                pendingText = text
-                bubble.recovery("Keep partial text?", "Use partial transcript")
-            } else deliver(text)
-        }, { cancel() }) {
-            partial = true
-            processing = true
-            bubble.processing()
-        }
+        session.begin()
+        engine.dictateRecoverable(bubble::level, session::onResult, { cancel() }, session::onOverload)
     }
 
     private fun deliver(text: String) {
+        if (closed) return
         when (val outcome = onResult(text, copyInstead)) {
             Delivery.DONE -> close()
             Delivery.INVALID -> cancel()
             Delivery.OFFER_COPY, Delivery.RETRY_COPY -> {
                 if (closed) return
-                pendingText = text
                 copyInstead = true
-                bubble.recovery(if (outcome == Delivery.OFFER_COPY) "Copy instead?" else "Retry copy?",
+                session.offerCopy(text,
+                    if (outcome == Delivery.OFFER_COPY) "Copy instead?" else "Retry copy?",
                     "Copy transcript to clipboard")
             }
         }
     }
 
-    private fun finish() {
-        if (closed || !started) return
-        pendingText?.let { return deliver(it) }
-        if (processing) return
-        processing = true
-        bubble.processing()
-        engine.finish()
-        sounds.play(Cue.ACCEPT)
-    }
+    private fun finish() = session.finish()
 
     private fun cancel() {
         if (closed) return
@@ -93,7 +92,8 @@ internal class ShortcutBubble(
     override fun close() {
         if (closed) return
         closed = true
-        pendingText = null
+        session.close()
+        main.removeCallbacksAndMessages(null)
         engine.close()
         bubble.detach()
         sounds.close()

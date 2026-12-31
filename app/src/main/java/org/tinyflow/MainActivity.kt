@@ -123,6 +123,9 @@ private fun Home(
     var snap by remember { mutableStateOf(placement.getBoolean(FloatingBubble.SNAP, true)) }
     val feedback = remember(context) { InteractionSounds.preferences(context) }
     var sounds by remember { mutableStateOf(feedback.getBoolean(InteractionSounds.KEY, true)) }
+    val recordingPrefs = remember(context) { RecordingLimit.preferences(context) }
+    var recordingLimit by remember { mutableStateOf(RecordingLimit.read(recordingPrefs)) }
+    var limitPicker by remember { mutableStateOf(false) }
     val view = LocalView.current
     val tick = { BubbleStyle.tick(view, placement) }
     var page by rememberSaveable { mutableIntStateOf(0) }
@@ -273,6 +276,20 @@ private fun Home(
                         }
                     }
                 }
+                Spacer(Modifier.height(12.dp))
+                Surface(shape = RoundedCornerShape(22.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text("Recording limit", style = MaterialTheme.typography.labelMedium,
+                                color = colors.onSurfaceVariant)
+                            Text(recordingLimit.label, style = MaterialTheme.typography.titleLarge)
+                            Text("Maximum recording duration for keyboard mic and Quick Settings.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant)
+                        }
+                        OutlinedButton(onClick = { tick(); limitPicker = true }) { Text("Change") }
+                    }
+                }
                 Spacer(Modifier.height(22.dp))
                 if (BuildConfig.LITE_BUILD) {
                     if (!keyboardReady) {
@@ -381,6 +398,36 @@ private fun Home(
         if (option.ready) Models.select(context, choice) else Models.download(context, option)
         picker = false
     }
+    if (limitPicker) AlertDialog(
+        onDismissRequest = { limitPicker = false },
+        title = { Text("Recording limit") },
+        text = {
+            Column {
+                Text("Maximum recording duration for keyboard mic and Quick Settings.",
+                    color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(bottom = 8.dp))
+                RecordingLimit.entries.forEach { option ->
+                    val selectedOption = option == recordingLimit
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clickable {
+                                tick()
+                                recordingLimit = option
+                                RecordingLimit.select(context, option)
+                                limitPicker = false
+                            }
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(selected = selectedOption, onClick = null)
+                        Spacer(Modifier.width(10.dp))
+                        Text(option.label, style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { limitPicker = false }) { Text("Cancel") } }
+    )
     if (consent) AlertDialog(
         onDismissRequest = { consent = false },
         title = { Text("Allow accessibility access?") },

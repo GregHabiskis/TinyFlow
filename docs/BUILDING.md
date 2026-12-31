@@ -15,7 +15,7 @@ Set `ANDROID_HOME` (or `sdk.dir` in untracked `local.properties`). Set `ANDROID_
 
 ### Release options
 
-**TinyFlow** includes the optional persistent bubble. **TinyFlow Lite** excludes accessibility and persistent bubble services for on-demand dictation. Both use `org.tinyflow` and neither accepts external speech recognition requests. See the [feature comparison](../README.md#which-build-should-i-use).
+**TinyFlow** (`org.tinyflow`) includes the optional persistent bubble. **TinyFlow Lite** (`org.tinyflow.lite`) excludes accessibility and persistent bubble services for on-demand dictation. Neither accepts external speech recognition requests. Because the package IDs differ, existing Smaller (`org.tinyflow`) users must install TinyFlow Lite separately; settings and downloaded models will not automatically transfer. Installing only one build at a time is recommended to avoid duplicate dictation options. See the [feature comparison](../README.md#which-build-should-i-use).
 
 | Build | Gradle tasks | Unsigned output under `app/build/outputs/apk/` | Signed filename |
 | --- | --- | --- | --- |

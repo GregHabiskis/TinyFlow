@@ -114,10 +114,15 @@ Grab the latest **Beta APK** from [**GitHub Releases**](https://github.com/apowa
 
 ### Which build should I use?
 
-Both **TinyFlow** and **TinyFlow Lite** are available for download. **TinyFlow** is intended for users who want the optional persistent bubble. **TinyFlow Lite** is intended for users who prefer on-demand dictation without accessibility access or persistent bubble services. Both builds use the same Android app ID (`org.tinyflow`), so they cannot be installed side by side.
+Both **TinyFlow** (`org.tinyflow`) and **TinyFlow Lite** (`org.tinyflow.lite`) are available for download. **TinyFlow** is intended for users who want the optional persistent bubble. **TinyFlow Lite** is intended for users who prefer on-demand dictation without accessibility access or persistent bubble services.
+
+Because the two builds use different Android package IDs, they can technically be installed side by side without conflicts. However, installing **only one build at a time** is recommended—having both installed is unnecessary and can create duplicate keyboard microphone and Quick Settings tile entries.
+
+If you previously installed the **Smaller** build (`org.tinyflow`), you will need to install **TinyFlow Lite** (`org.tinyflow.lite`) as a separate app. Settings and downloaded language models will not automatically transfer from `org.tinyflow`.
 
 | Feature | TinyFlow (`TinyFlow.apk`) | TinyFlow Lite (`TinyFlow-Lite.apk`) |
 | :--- | :---: | :---: |
+| Android package ID | `org.tinyflow` | `org.tinyflow.lite` |
 | Offline speech recognition | Yes | Yes |
 | HeliBoard microphone | Yes | Yes |
 | Quick Settings tile | Yes | Yes |

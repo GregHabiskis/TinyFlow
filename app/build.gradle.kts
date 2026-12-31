@@ -24,6 +24,7 @@ android {
         create("lite") {
             initWith(getByName("release"))
             matchingFallbacks += "release"
+            applicationIdSuffix = ".lite"
             buildConfigField("boolean", "LITE_BUILD", "true")
         }
     }

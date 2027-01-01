@@ -12,7 +12,7 @@
 
 <br>
 
-[![Beta Release](https://img.shields.io/badge/beta-v0.13.0%20%C2%B7%20build%2013-dafa87?style=for-the-badge&labelColor=1a1b19)](https://github.com/apowaf/TinyFlow/releases)
+[![Beta Release](https://img.shields.io/badge/beta-v0.14.0%20%C2%B7%20build%2014-dafa87?style=for-the-badge&labelColor=1a1b19)](https://github.com/apowaf/TinyFlow/releases)
 [![Android 13+ ARM64](https://img.shields.io/badge/Android%2013%2B-arm64--v8a-23664d?style=for-the-badge&labelColor=1a1b19)](#download)
 [![94 Languages](https://img.shields.io/badge/Languages-94%20Offline-2353ac?style=for-the-badge&labelColor=1a1b19)](#open-source-models--provenance)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-4a4c45?style=for-the-badge&labelColor=1a1b19)](LICENSE)

@@ -22,7 +22,7 @@ class DictationTileService : TileService() {
             icon = Icon.createWithResource(
                 this@DictationTileService, R.drawable.ic_wave
             )
-            subtitle = getString(R.string.tile_subtitle)
+            if (Build.VERSION.SDK_INT >= 29) subtitle = getString(R.string.tile_subtitle)
             state = Tile.STATE_INACTIVE
             contentDescription = getString(R.string.tile_label)
             updateTile()

@@ -3,7 +3,6 @@ package org.tinyflow
 
 import android.app.KeyguardManager
 import android.content.ClipData
-import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.PersistableBundle
@@ -12,7 +11,8 @@ internal fun Context.copySensitiveText(text: String): Boolean {
     if (text.isBlank() || getSystemService(KeyguardManager::class.java).isKeyguardLocked) return false
     val clip = ClipData.newPlainText("TinyFlow", text)
     clip.description.extras = PersistableBundle().apply {
-        putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+        // ClipDescription.EXTRA_IS_SENSITIVE's compatibility key for SDKs before 33.
+        putBoolean("android.content.extra.IS_SENSITIVE", true)
     }
     return try {
         getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)

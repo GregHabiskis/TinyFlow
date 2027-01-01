@@ -13,7 +13,7 @@
 <br>
 
 [![Beta Release](https://img.shields.io/badge/beta-v0.14.0%20%C2%B7%20build%2014-dafa87?style=for-the-badge&labelColor=1a1b19)](https://github.com/apowaf/TinyFlow/releases)
-[![Android 13+ ARM64](https://img.shields.io/badge/Android%2013%2B-arm64--v8a-23664d?style=for-the-badge&labelColor=1a1b19)](#download)
+[![Android 9+ ARM64](https://img.shields.io/badge/Android%209%2B-arm64--v8a-23664d?style=for-the-badge&labelColor=1a1b19)](#download)
 [![94 Languages](https://img.shields.io/badge/Languages-94%20Offline-2353ac?style=for-the-badge&labelColor=1a1b19)](#open-source-models--provenance)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-4a4c45?style=for-the-badge&labelColor=1a1b19)](LICENSE)
 [![ASR: TinyASR Apache-2.0](https://img.shields.io/badge/ASR-TinyASR%20Apache--2.0-7349ba?style=for-the-badge&labelColor=1a1b19)](https://github.com/dkaraush/tinyasr)
@@ -31,7 +31,7 @@
 </div>
 
 > [!NOTE]
-> TinyFlow is currently available for **Android (64-bit ARM, Android 13+)**. **PC support (Windows, macOS, Linux) is coming very soon.**
+> TinyFlow is currently available for **Android (64-bit ARM, Android 9+)**. **PC support (Windows, macOS, Linux) is coming very soon.**
 
 ---
 
@@ -114,6 +114,8 @@ Grab the latest **Beta APK** from [**GitHub Releases**](https://github.com/apowa
 
 ### Which build should I use?
 
+**Android 9–12 (including 12L):** Choose Lite unless you already use the full app. Both builds offer the keyboard mic, Quick Settings and floating recording controls. The always-available bubble needs Android 13’s accessibility input API, so it stays disabled on older phones. On Android 9, background apps can read the clipboard; prefer the keyboard mic for private text.
+
 Both **TinyFlow** (`org.tinyflow`) and **TinyFlow Lite** (`org.tinyflow.lite`) are available for download. **TinyFlow** is intended for users who want the optional persistent bubble. **TinyFlow Lite** is intended for users who prefer on-demand dictation without accessibility access or persistent bubble services.
 
 Because the two builds use different Android package IDs, they can technically be installed side by side without conflicts. However, installing **only one build at a time** is recommended—having both installed is unnecessary and can create duplicate keyboard microphone and Quick Settings tile entries.
@@ -132,20 +134,20 @@ If you previously installed the **Smaller** build (`org.tinyflow`), you will nee
 | Unlimited recording option | Yes | Yes |
 | Try dictation without accessibility | Yes | Yes |
 | Transcript recovery | Yes | Yes |
-| Persistent floating bubble | Optional | No |
-| Hold-to-record | Yes | No |
-| Snooze and shake-to-wake | Yes | No |
-| Accessibility service | Yes | No |
-| Microphone foreground service | Yes | No |
-| Notification permission | Optional | No |
+| Persistent floating bubble | Optional (Android 13+) | No |
+| Hold-to-record | Yes (Android 13+) | No |
+| Snooze and shake-to-wake | Yes (Android 13+) | No |
+| Accessibility service | Yes (Android 13+) | No |
+| Microphone foreground service | Yes (Android 13+) | No |
+| Notification permission | Optional (Android 13+) | No |
 | External speech recognition requests | No | No |
 
 ### Quick Start
 
-1. **Install the APK** on an `arm64-v8a` device running **Android 13 or newer**.
+1. **Install the APK** on an `arm64-v8a` device running **Android 9 or newer**.
 2. **Choose a language** — Open the app, tap **Change**, search from 94 options, and download your pack once for offline use (~30–39 MiB).
 3. **Allow microphone access.** Use the keyboard shortcut or Quick Settings tile without enabling accessibility.
-4. **Optional persistent bubble (TinyFlow only)** — Enable the TinyFlow accessibility service and turn on the bubble to show it automatically over eligible text fields.
+4. **Optional persistent bubble (TinyFlow on Android 13+)** — Enable the TinyFlow accessibility service and turn on the bubble to show it automatically over eligible text fields.
 
 Select each language you want to use with **Change**. The two-letter switch becomes available when at least two selected languages are installed. Downloading a shared model does not automatically add its other languages.
 

@@ -11,6 +11,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 /** Deliver Android pointer events directly to an isolated bubble. No editor, system touches or mic. */
+@androidx.test.filters.SdkSuppress(minSdkVersion = 30)
 class GestureWindowTest {
     private val inst = InstrumentationRegistry.getInstrumentation()
     private lateinit var root: View
@@ -25,7 +26,7 @@ class GestureWindowTest {
 
     private var cross: View? = null
     private var caption: android.widget.TextView? = null
-    private fun create(height: Float = .5f, host: android.os.IBinder? = null) {
+    private fun create(height: Float = .5f, host: android.os.IBinder? = null, copiesToClipboard: Boolean = false) {
         val app = inst.targetContext
         val wm = object : WindowManager by app.getSystemService(WindowManager::class.java) {
             override fun getCurrentWindowMetrics() = WindowMetrics(Rect(0, 0, 1440, 3100), WindowInsets.CONSUMED)
@@ -72,6 +73,7 @@ class GestureWindowTest {
         FloatingBubble.preferences(fixture).edit()
             .clear().putFloat("screenX", 0f).putFloat("screenY", height).putBoolean(FloatingBubble.SNAP, true).apply()
         bubble = FloatingBubble(fixture, hostToken = host,
+            copiesToClipboard = copiesToClipboard,
             snooze = { actions.add("sleep"); bubble.hide() },
             prime = { buffering = true },
             discardPrime = { buffering = false },
@@ -139,6 +141,22 @@ class GestureWindowTest {
             assertNull(caption)
             assertTrue(second.text.isEmpty())
         } finally { bubble.detach() }
+    }
+
+    @Test fun tileConfirmationAnnouncesCopyDuringRecordingAndRecovery() {
+        inst.runOnMainSync {
+            create(copiesToClipboard = true)
+            try {
+                bubble.listening(true)
+                val buttons = arrayListOf<View>()
+                root.findViewsWithText(buttons, "Finish and copy dictation to clipboard",
+                    View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
+                val confirm = buttons.single()
+                bubble.processing()
+                bubble.recovery("Recording limit reached", "Use recorded transcript")
+                assertEquals("Copy transcript to clipboard", confirm.contentDescription)
+            } finally { bubble.detach() }
+        }
     }
 
     @Test fun holdAndTapAcrossWindowResizes() {

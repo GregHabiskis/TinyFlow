@@ -2,10 +2,13 @@
 package org.tinyflow
 
 import android.animation.ValueAnimator
+import android.app.Activity
 import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.*
 import android.graphics.drawable.GradientDrawable
+import android.inputmethodservice.InputMethodService
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.text.Layout
@@ -46,6 +49,7 @@ internal class FloatingBubble(
     private val snooze: () -> Unit = {},
     private val hostToken: android.os.IBinder? = null,
     private val switchLanguage: () -> Language? = { null },
+    private val copiesToClipboard: Boolean = false,
     private val cancel: () -> Unit
 ) {
     companion object {
@@ -104,7 +108,7 @@ internal class FloatingBubble(
     ).apply {
         gravity = Gravity.TOP or Gravity.getAbsoluteGravity(Gravity.START, View.LAYOUT_DIRECTION_LTR)
         if (hostToken != null) token = hostToken
-        fitInsetsTypes = 0
+        if (Build.VERSION.SDK_INT >= 30) fitInsetsTypes = 0
         softInputMode = SOFT_INPUT_ADJUST_NOTHING
         if (android.os.Build.VERSION.SDK_INT >= 34) setCanPlayMoveAnimation(false)
         windowAnimations = 0
@@ -129,7 +133,7 @@ internal class FloatingBubble(
     ).apply {
         gravity = params.gravity
         token = hostToken
-        fitInsetsTypes = 0
+        if (Build.VERSION.SDK_INT >= 30) fitInsetsTypes = 0
         softInputMode = SOFT_INPUT_ADJUST_NOTHING
         windowAnimations = 0
         title = "TinyFlow caption"
@@ -198,7 +202,9 @@ internal class FloatingBubble(
     }
     private val idle = button("Start dictation", R.drawable.ic_bubble, start)
     private val discard = button("Cancel dictation", R.drawable.ic_cancel, cancel)
-    private val confirm = button("Finish and insert dictation", R.drawable.ic_done, finish)
+    private val finishLabel = if (copiesToClipboard) "Finish and copy dictation to clipboard"
+        else "Finish and insert dictation"
+    private val confirm = button(finishLabel, R.drawable.ic_done, finish)
     private val language = TextView(context).apply {
         gravity = Gravity.CENTER
         textSize = 14f
@@ -307,8 +313,10 @@ internal class FloatingBubble(
     }
 
     init {
-        row.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
-            view.systemGestureExclusionRects = listOf(Rect(0, 0, view.width, view.height))
+        if (Build.VERSION.SDK_INT >= 29) {
+            row.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
+                view.systemGestureExclusionRects = listOf(Rect(0, 0, view.width, view.height))
+            }
         }
         row.addView(controls, LayoutParams.MATCH_PARENT, size)
         row.addView(idle, FrameLayout.LayoutParams(size, size, Gravity.CENTER))
@@ -478,7 +486,7 @@ internal class FloatingBubble(
         finishing.visibility = View.GONE
         recoveryMessage.text = message
         recoveryMessage.visibility = View.VISIBLE
-        confirm.contentDescription = confirmLabel
+        confirm.contentDescription = if (copiesToClipboard) "Copy transcript to clipboard" else confirmLabel
         confirm.visibility = View.VISIBLE
         if (params.width != wide) {
             params.width = wide
@@ -498,7 +506,7 @@ internal class FloatingBubble(
         }
         if (active) {
             captionsEnabled = prefs.getBoolean(CAPTIONS, false)
-            confirm.contentDescription = "Finish and insert dictation"
+            confirm.contentDescription = finishLabel
             recoveryMessage.visibility = View.GONE
             layoutRecording()
             meter.samples.fill(0f)
@@ -591,11 +599,64 @@ internal class FloatingBubble(
     }
 
     private fun measureScreen() {
-        val metrics = wm.currentWindowMetrics
-        val bars = metrics.windowInsets.getInsetsIgnoringVisibility(
-            WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-        safeArea.set(bars.left, bars.top, metrics.bounds.width() - bars.right,
-            metrics.bounds.height() - bars.bottom)
+        if (Build.VERSION.SDK_INT >= 30) {
+            val metrics = wm.currentWindowMetrics
+            val bars = metrics.windowInsets.getInsetsIgnoringVisibility(
+                WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            safeArea.set(bars.left, bars.top, metrics.bounds.width() - bars.right,
+                metrics.bounds.height() - bars.bottom)
+        } else {
+            @Suppress("DEPRECATION")
+            val display = wm.defaultDisplay
+            val real = Point()
+            @Suppress("DEPRECATION")
+            display.getRealSize(real)
+            val usable = Point()
+            @Suppress("DEPRECATION")
+            display.getSize(usable)
+            val host = legacyHostView()
+            val insets = host?.rootWindowInsets
+            val cutout = insets?.displayCutout
+            val frame = Rect()
+            host?.getWindowVisibleDisplayFrame(frame)
+            @Suppress("DEPRECATION")
+            val area = legacySafeArea(
+                real.x, real.y, usable.x, usable.y,
+                LegacyEdges(insets?.stableInsetLeft ?: 0, insets?.stableInsetTop ?: 0,
+                    insets?.stableInsetRight ?: 0, insets?.stableInsetBottom ?: 0),
+                LegacyEdges(cutout?.safeInsetLeft ?: 0, cutout?.safeInsetTop ?: 0,
+                    cutout?.safeInsetRight ?: 0, cutout?.safeInsetBottom ?: 0),
+                if (frame.isEmpty) 0 else frame.top
+            )
+            safeArea.set(area.left, area.top, area.right, area.bottom)
+        }
+    }
+
+    private fun legacyHostView(): View? = when (context) {
+        is Activity -> context.window?.decorView
+        is InputMethodService -> context.window?.window?.decorView
+        else -> if (row.isAttachedToWindow) row else null
+    }
+
+    private fun keyboardTop(): Int {
+        if (Build.VERSION.SDK_INT >= 30) {
+            val metrics = wm.currentWindowMetrics
+            val inset = metrics.windowInsets.getInsets(WindowInsets.Type.ime()).bottom
+            return if (inset > 0) metrics.bounds.height() - inset else Int.MAX_VALUE
+        }
+        val view = legacyHostView() ?: return Int.MAX_VALUE
+        val frame = Rect()
+        view.getWindowVisibleDisplayFrame(frame)
+        @Suppress("DEPRECATION")
+        val bottomInset = view.rootWindowInsets?.systemWindowInsetBottom ?: 0
+        val insetTop = if (bottomInset > 0) {
+            val real = Point()
+            @Suppress("DEPRECATION")
+            wm.defaultDisplay.getRealSize(real)
+            real.y - bottomInset
+        } else Int.MAX_VALUE
+        return legacyKeyboardTop(if (frame.isEmpty) Int.MAX_VALUE else frame.bottom,
+            insetTop, safeArea.bottom, dp(100))
     }
 
     private fun updateHorizontalBounds() {
@@ -619,9 +680,7 @@ internal class FloatingBubble(
             position = savedPosition()
             place()
         }
-        val metrics = wm.currentWindowMetrics
-        val inset = metrics.windowInsets.getInsets(WindowInsets.Type.ime()).bottom
-        val insetTop = if (inset > 0) metrics.bounds.height() - inset else Int.MAX_VALUE
+        val insetTop = keyboardTop()
         val top = minOf(if (imeTop > screen.top) imeTop else Int.MAX_VALUE, insetTop)
         val travel = screen.height() - diameter
         val gap = dp(KEYBOARD_GAP)

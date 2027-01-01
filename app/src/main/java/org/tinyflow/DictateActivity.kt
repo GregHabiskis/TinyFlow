@@ -69,7 +69,7 @@ class TileDictateActivity : ComponentActivity() {
         val token = decor.windowToken
         if (!resumed || started || finished || isFinishing || !decor.isAttachedToWindow || token == null) return
         started = true
-        val session = ShortcutBubble(this, token, ::onResult, ::cancelAndFinish)
+        val session = ShortcutBubble(this, token, ::onResult, ::cancelAndFinish, copiesToClipboard = true)
         bubble = session
         session.start()
     }

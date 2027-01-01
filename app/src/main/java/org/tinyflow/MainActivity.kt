@@ -5,6 +5,7 @@ import android.Manifest
 import android.content.*
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -71,13 +72,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun toggle(on: Boolean) {
-        if (BuildConfig.LITE_BUILD) return
+        if (!persistentBubbleAvailable) return
         val service = Intent(this, MicService::class.java)
         if (!on) stopService(service)
         else try {
             startForegroundService(service)
             val prefs = getPreferences(MODE_PRIVATE)
-            if (!prefs.getBoolean("offeredNotifications", false)) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !prefs.getBoolean("offeredNotifications", false)) {
                 prefs.edit { putBoolean("offeredNotifications", true) }
                 notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
@@ -99,7 +100,7 @@ class MainActivity : ComponentActivity() {
                 onSurface = Ink, onSurfaceVariant = Color(0xff61635b)
             )
             MaterialTheme(colorScheme = colors) {
-                val connected by BubbleService.connected.collectAsState()
+                val connected by BubbleState.connected.collectAsState()
                 val service by MicService.running.collectAsState()
                 Home(mic, connected, service != null, voiceIme, ::allowMic, ::toggle,
                     openAccessibility = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
@@ -119,6 +120,8 @@ private fun Home(
     var consent by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
     val context = LocalContext.current
+    val appName = stringResource(R.string.app_name)
+    val voiceInputName = stringResource(R.string.voice_input_method)
     val placement = remember(context) { FloatingBubble.preferences(context) }
     var snap by remember { mutableStateOf(placement.getBoolean(FloatingBubble.SNAP, true)) }
     var captions by remember { mutableStateOf(placement.getBoolean(FloatingBubble.CAPTIONS, false)) }
@@ -136,8 +139,8 @@ private fun Home(
     val pack = Models.pack(context, language)
     val download by Models.download.collectAsState()
     val modelRevision by Models.invalidation.collectAsState()
-    val recent by BubbleService.recent.collectAsState()
-    val until by BubbleService.snoozeUntil.collectAsState()
+    val recent by BubbleState.recent.collectAsState()
+    val until by BubbleState.snoozeUntil.collectAsState()
     val snoozed = enabled && until != 0L
     var minutes by remember(until) { mutableIntStateOf(10) }
     LaunchedEffect(until) {
@@ -181,7 +184,7 @@ private fun Home(
                 Appearance(placement, tick) {
                     Surface(shape = RoundedCornerShape(20.dp)) {
                         Column {
-                            if (!BuildConfig.LITE_BUILD) {
+                            if (persistentBubbleAvailable) {
                                 PreferenceSwitch("Snap to side", "Slide to the nearest edge after dragging", snap) {
                                     tick()
                                     snap = it
@@ -214,7 +217,7 @@ private fun Home(
             }
             Column(Modifier.fillMaxWidth().verticalScroll(scroll)) {
                 Spacer(Modifier.height(6.dp))
-                if (!BuildConfig.LITE_BUILD) {
+                if (persistentBubbleAvailable) {
                     Surface(shape = RoundedCornerShape(28.dp), color = Ink, contentColor = Paper) {
                         Column(Modifier.fillMaxWidth()) {
                             Row(Modifier.padding(start = 22.dp, top = 16.dp, end = 18.dp),
@@ -298,18 +301,23 @@ private fun Home(
                     }
                 }
                 Spacer(Modifier.height(22.dp))
-                if (BuildConfig.LITE_BUILD) {
+                if (!persistentBubbleAvailable) {
+                    if (!BuildConfig.LITE_BUILD) {
+                        Text("The persistent bubble requires Android 13 or later. Use keyboard mic or Quick Settings on this device.",
+                            color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                        Spacer(Modifier.height(12.dp))
+                    }
                     if (!keyboardReady) {
                         Text("Set up ${stringResource(R.string.app_name)}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.height(8.dp))
-                        Text("Download a language and allow microphone access. Enable TinyFlow Lite Voice Input to use a compatible keyboard's mic, or add TinyFlow Lite to Quick Settings.",
+                        Text("Download a language and allow microphone access. Enable $voiceInputName to use a compatible keyboard's mic, or add $appName to Quick Settings.",
                             color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
                         Spacer(Modifier.height(18.dp))
                         Surface(shape = RoundedCornerShape(22.dp)) {
                             Column {
                                 PermissionRow(1, "Microphone", "Needed to record your voice", mic, "Allow") { tick(); allowMic() }
                                 HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = colors.background, thickness = 2.dp)
-                                PermissionRow(2, "Input Method", "Enable TinyFlow Lite as an input method", voiceIme, "Set up") {
+                                PermissionRow(2, "Input Method", "Enable $voiceInputName as an input method", voiceIme, "Set up") {
                                     tick(); openKeyboardSettings()
                                 }
                             }
@@ -317,8 +325,11 @@ private fun Home(
                         Spacer(Modifier.height(16.dp))
                     }
                     Text("Quick Settings", style = MaterialTheme.typography.titleMedium)
-                    Text("Open Quick Settings, edit your tiles, and add TinyFlow Lite. Tap the tile to dictate, then paste your copied words.",
+                    Text("Open Quick Settings, edit your tiles, and add $appName. Tap the tile to dictate, then confirm to copy your words to the clipboard.",
                         color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                    if (Build.VERSION.SDK_INT == 28) {
+                        Text(stringResource(R.string.android_9_clipboard_warning), color = colors.onSurface)
+                    }
                     Spacer(Modifier.height(12.dp))
                     Text("Keyboard mic and Quick Settings do not need accessibility access.",
                         color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
@@ -341,7 +352,7 @@ private fun Home(
                         color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
                     Spacer(Modifier.height(18.dp))
                     if (snoozed) {
-                        Button(onClick = { tick(); BubbleService.resumeBubble() }, Modifier.fillMaxWidth()) { Text("Resume now") }
+                        Button(onClick = { tick(); BubbleState.resumeBubble() }, Modifier.fillMaxWidth()) { Text("Resume now") }
                     } else if (!enabled) {
                         Surface(shape = RoundedCornerShape(22.dp)) {
                             Column {
@@ -385,7 +396,7 @@ private fun Home(
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text("Last dictation", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                             TextButton(onClick = { tick(); copy(text) }) { Text("Copy") }
-                            TextButton(onClick = { tick(); BubbleService.clearRecent() }) { Text("Dismiss") }
+                            TextButton(onClick = { tick(); BubbleState.clearRecent() }) { Text("Dismiss") }
                         }
                         Text("Available for two minutes if an app missed your text.", color = colors.onSurfaceVariant,
                             style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 12.dp))

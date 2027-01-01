@@ -1,0 +1,3 @@
+<resources>
+    <bool name="persistent_bubble_supported">false</bool>
+</resources>

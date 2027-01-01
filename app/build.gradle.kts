@@ -6,12 +6,14 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val minimumAndroid = 28
+
 android {
     namespace = "org.tinyflow"
     compileSdk = 36
     defaultConfig {
         applicationId = "org.tinyflow"
-        minSdk = 33
+        minSdk = minimumAndroid
         targetSdk = 36
         versionCode = 14
         versionName = "0.14.0"
@@ -34,6 +36,7 @@ android {
     }
     for (variant in listOf("debug", "release")) {
         sourceSets[variant].kotlin.srcDir("src/persistent/java")
+        sourceSets[variant].res.srcDir("src/persistent/res")
         sourceSets[variant].manifest.srcFile("src/persistent/AndroidManifest.xml")
     }
     sourceSets["main"].jniLibs.directories.add("build/generated/tinyasr")
@@ -73,6 +76,7 @@ val clang = ndk.resolve("toolchains/llvm/prebuilt/$host/bin/" + if (windows) "cl
 
 val compileTinyAsr by tasks.registering {
     inputs.property("revision", revision)
+    inputs.property("minimumAndroid", minimumAndroid)
     inputs.file(glue)
     inputs.file(ndk.resolve("source.properties"))
     outputs.file(library)
@@ -97,11 +101,11 @@ val compileTinyAsr by tasks.registering {
             run("git", "checkout", "--detach", revision)
         }
         run("git", "diff", "--exit-code", "HEAD", "--", "src", "include", "Cargo.toml")
-        run("cargo", "ndk", "-t", "arm64-v8a", "--platform", "33", "build",
+        run("cargo", "ndk", "-t", "arm64-v8a", "--platform", minimumAndroid.toString(), "build",
             "--release", "--lib", "--features", "c-api")
         val output = library.get().asFile
         output.parentFile.mkdirs()
-        run(clang.absolutePath, "--target=aarch64-linux-android33", "-std=c11", "-O2", "-fPIC",
+        run(clang.absolutePath, "--target=aarch64-linux-android$minimumAndroid", "-std=c11", "-O2", "-fPIC",
             "-shared", "-Iinclude", "-Werror", "-Wall", "-Wl,-z,defs,-z,max-page-size=16384",
             "-Wl,--exclude-libs,ALL", "-Wl,-soname,libtinyflow.so", glue.absolutePath,
             "target/aarch64-linux-android/release/libtinyasr.a", "-lm", "-ldl", "-llog",

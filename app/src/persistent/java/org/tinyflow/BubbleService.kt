@@ -17,26 +17,14 @@ import android.view.accessibility.AccessibilityWindowInfo
 import android.view.inputmethod.EditorInfo
 import android.widget.Toast
 import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.MutableStateFlow
+import org.tinyflow.BubbleState.clearRecent
+import org.tinyflow.BubbleState.connected
+import org.tinyflow.BubbleState.persistentBusy
+import org.tinyflow.BubbleState.resumeBubble
+import org.tinyflow.BubbleState.snoozeUntil
 
+@androidx.annotation.RequiresApi(33)
 class BubbleService : AccessibilityService() {
-    companion object {
-        internal val snoozeUntil = MutableStateFlow(0L)
-        fun resumeBubble() { snoozeUntil.value = 0L }
-        val connected = MutableStateFlow(false)
-        // Keep shortcut launches out until processing and any recovery prompt are done.
-        internal var persistentBusy = false
-            private set
-        // Some custom editors ignore commitText, which has no success return value.
-        val recent = MutableStateFlow<String?>(null)
-        private val expiry = Handler(Looper.getMainLooper())
-        private val forget = Runnable { recent.value = null }
-        fun clearRecent() {
-            expiry.removeCallbacks(forget)
-            recent.value = null
-        }
-    }
-
     private val main = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val sensors by lazy { getSystemService(SensorManager::class.java) }
@@ -284,8 +272,7 @@ class BubbleService : AccessibilityService() {
             !valid -> toast("Editor changed. Nothing inserted.")
             text.isBlank() -> toast("No speech detected. Try again.")
             else -> {
-                recent.value = text
-                expiry.postDelayed(forget, 120_000)
+                BubbleState.rememberRecent(text)
                 if (timedOut) {
                     toast("Five-minute limit reached. Copy your text from TinyFlow within two minutes.")
                     return

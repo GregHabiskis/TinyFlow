@@ -23,6 +23,7 @@ _FRAME_BYTES = _RATE // 20 * 2
 _QUEUE_FRAMES = 200
 _ROTATE_SAMPLES = 60 * _RATE
 _PAUSE_SAMPLES = 900 * _RATE // 1000
+_CAPTION_CHARS = 240
 _BLOCK = 64 * 1024
 _MIC = threading.Lock()
 
@@ -170,26 +171,49 @@ def download(code, progress):
 
 
 class _Transcript:
-    def __init__(self):
+    def __init__(self, captions=False):
         self._parts = []
+        self._captions = captions
+        self._committed = self._guess = ""
+
+    @staticmethod
+    def _fragments(words, previous):
+        for word in words:
+            text = word["text"]
+            if not text:
+                continue
+            if previous and not word.get("join", False) and not previous.isspace() and not text[0].isspace():
+                yield " "
+            yield text
+            previous = text[-1]
 
     def accept(self, events):
         if events is None:
             raise RuntimeError("TinyASR returned no result.")
+        if events == b"[]":
+            return
         for event in json.loads(events):
             kind = event["type"]
             if kind == "replace":
                 self._parts.clear()
+                self._committed = ""
+            elif kind == "partial" and self._captions:
+                self._guess = ""
+                previous = self._committed[-1:]
+                for fragment in self._fragments(event.get("open", []) + event.get("tail", []), previous):
+                    self._guess = (self._guess + fragment[-_CAPTION_CHARS:])[-_CAPTION_CHARS:]
+                continue
             elif kind != "commit":
                 continue
-            for word in event["words"]:
-                text = word["text"]
-                if not text:
-                    continue
-                if (self._parts and not word.get("join", False)
-                        and not self._parts[-1][-1].isspace() and not text[0].isspace()):
-                    self._parts.append(" ")
-                self._parts.append(text)
+            self._guess = ""
+            previous = self._parts[-1][-1] if self._parts else ""
+            for fragment in self._fragments(event["words"], previous):
+                self._parts.append(fragment)
+                if self._captions:
+                    self._committed = (self._committed + fragment[-_CAPTION_CHARS:])[-_CAPTION_CHARS:]
+
+    def preview(self):
+        return (self._committed + self._guess)[-_CAPTION_CHARS:].strip()
 
     def __str__(self):
         return "".join(self._parts).strip()
@@ -298,10 +322,13 @@ class Recorder:
     its handles are freed.
     """
 
-    def __init__(self, code, level, done, error):
+    def __init__(self, code, level, done, error, *, captions=False, overload=None):
         if code not in LANGUAGES:
             raise ValueError(f"Unknown recognition language: {code}")
         self._code, self._level, self._done, self._error = code, level, done, error
+        self._captions, self._overload = captions, overload
+        self._preview = ""
+        self._reason = None
         self._frames = deque()
         self._lock = threading.Lock()
         self._ready = threading.Condition(self._lock)
@@ -326,14 +353,21 @@ class Recorder:
             if self._state in ("new", "recording"):
                 self._code = code
 
-    def finish(self):
+    def finish(self, reason="manual"):
         with self._lock:
             if self._state == "recording":
                 self._state = "finishing"
+                self._reason = reason
+                self._preview = ""
                 self._halt_capture()
+
+    def caption(self):
+        with self._lock:
+            return self._preview
 
     def cancel(self):
         with self._ready:
+            self._preview = ""
             if self._state != "terminal":
                 self._state = "cancelled"
                 self._abort.set()
@@ -404,13 +438,23 @@ class Recorder:
                 block = block[:end]
                 power = pcm.stats(block, count, peak_ref)
                 quiet = peak.value <= 650 and power <= count * 200 ** 2
+                overflow = False
                 with self._ready:
                     if self._abort.is_set():
                         break
                     if len(self._frames) >= _QUEUE_FRAMES:
-                        raise RuntimeError("Speech recognition fell behind. Try a shorter recording.")
-                    self._frames.append((code, block, quiet))
-                    self._ready.notify()
+                        # Stop at the first gap and decode the contiguous audio already queued.
+                        self._state, self._reason = "finishing", "overload"
+                        self._preview = ""
+                        self._halt_capture()
+                        overflow = True
+                    else:
+                        self._frames.append((code, block, quiet))
+                        self._ready.notify()
+                if overflow:
+                    if self._overload is not None:
+                        self._overload()
+                    break
                 if not self._halt.is_set():
                     self._level(min(1.0, math.sqrt(power / count) / 4500.0))
         except Exception as exc:
@@ -490,9 +534,14 @@ class Recorder:
                     native.start(language, self._abort)
                     if self._abort.is_set():
                         break
-                    code, transcript = language, _Transcript()
+                    code, transcript = language, _Transcript(self._captions)
                     samples_seen = quiet = 0
                 transcript.accept(native.push(block))
+                if self._captions and not self._halt.is_set():
+                    preview = transcript.preview()
+                    with self._lock:
+                        if self._state == "recording":
+                            self._preview = preview
                 count = len(block) // 2
                 samples_seen += count
                 if samples_seen >= _ROTATE_SAMPLES:
@@ -524,11 +573,12 @@ class Recorder:
             self._frames.clear()
         failure = failure or self._capture_error
         with self._lock:
-            state = self._state
+            state, reason = self._state, self._reason
             self._state = "terminal"
+            self._preview = ""
         if state == "cancelled":
             return
         if failure:
             self._error(failure)
         elif state == "finishing":
-            self._done(text)
+            self._done(text, reason)

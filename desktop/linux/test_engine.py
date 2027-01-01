@@ -106,6 +106,42 @@ def _words(kind, *words):
     }]).encode()
 
 
+def _partial(open_words, tail_words):
+    def words(items):
+        return [{"text": text, "join": join} for text, join in items]
+    return json.dumps([{"type": "partial", "open": words(open_words), "tail": words(tail_words)}]).encode()
+
+
+class TranscriptTest(unittest.TestCase):
+    def test_opt_in_preview_keeps_guesses_out_of_final_text(self):
+        off = engine._Transcript()
+        on = engine._Transcript(captions=True)
+        for transcript in (off, on):
+            transcript.accept(_words("commit", ("Hello", False)))
+            transcript.accept(_partial([(",", True)], [("世界", False)]))
+        self.assertEqual(off.preview(), "")
+        self.assertEqual(on.preview(), "Hello, 世界")
+        self.assertEqual(str(on), "Hello")
+        on.accept(_partial([], []))
+        self.assertEqual(on.preview(), "Hello")
+        on.accept(_partial([], [("guess", False)]))
+        on.accept(_words("commit", ("!", True)))
+        self.assertEqual(on.preview(), "Hello!")
+        on.accept(_words("replace", ("Final paragraph.", False)))
+        self.assertEqual(on.preview(), "Final paragraph.")
+        self.assertEqual(str(on), "Final paragraph.")
+
+    def test_preview_is_bounded_without_truncating_final_text(self):
+        combined = "我" * 500
+        guess = "a" * 300
+        on = engine._Transcript(captions=True)
+        on.accept(_words("commit", (combined, False)))
+        self.assertEqual(on.preview(), combined[-engine._CAPTION_CHARS:])
+        on.accept(_partial([], [(guess, False)]))
+        self.assertEqual(on.preview(), guess[-engine._CAPTION_CHARS:])
+        self.assertEqual(str(on), combined)
+
+
 class NativeTest(unittest.TestCase):
     def test_pcm_exact_stats_and_round_trip_for_every_int16(self):
         pcm = engine._PCM()
@@ -241,12 +277,16 @@ class RecorderTest(unittest.TestCase):
                 finally:
                     stopped.set()
 
-        self.recorder = ObservedRecorder(
-            "en", lambda level: self.levels.put((threading.get_ident(), level)),
-            lambda text: self.terminal.put((threading.get_ident(), "done", text)),
-            lambda error: self.terminal.put((threading.get_ident(), "error", error)),
-        )
+        self.recorder_type = ObservedRecorder
+        self.recorder = self.make_recorder()
         self.addCleanup(self._stop)
+
+    def make_recorder(self, **kwargs):
+        return self.recorder_type(
+            "en", lambda level: self.levels.put((threading.get_ident(), level)),
+            lambda text, reason: self.terminal.put((threading.get_ident(), reason, text)),
+            lambda error: self.terminal.put((threading.get_ident(), "error", error)),
+            **kwargs)
 
     def _stop(self):
         self.recorder.cancel()
@@ -287,7 +327,7 @@ class RecorderTest(unittest.TestCase):
 
         worker, kind, text = self.terminal.get(timeout=3)
         self.assertNotEqual(worker, main)
-        self.assertEqual((kind, text), ("done", "en ja-Kana"))
+        self.assertEqual((kind, text), ("manual", "en ja-Kana"))
         self.assertEqual(self.native.audio, [("en", b"\xff\x7f"),
                                             ("ja-Kana", struct.pack("<2h", -1000, 1000))])
         self.assertEqual(self.native.finishes, ["en", "ja-Kana"])
@@ -328,7 +368,7 @@ class RecorderTest(unittest.TestCase):
         self.recorder.start()
         self.assertTrue(opened.wait(3))
         self.recorder.finish()
-        self.assertEqual(self.terminal.get(timeout=3)[1:], ("done", ""))
+        self.assertEqual(self.terminal.get(timeout=3)[1:], ("manual", ""))
         self.assertTrue(self.mic.closed.is_set())
         self.assertIsNone(self.recorder._wake)
         self.assertEqual(self.native.starts, [])
@@ -353,7 +393,7 @@ class RecorderTest(unittest.TestCase):
             self.recorder.finish()
         finally:
             release.set()
-        self.assertEqual(self.terminal.get(timeout=3)[1:], ("done", "en"))
+        self.assertEqual(self.terminal.get(timeout=3)[1:], ("manual", "en"))
         self.assertEqual(self.native.audio, [("en", b"\x01\x02")])
 
     def test_restart_waits_for_mic_reap_but_not_cancelled_inference(self):
@@ -386,7 +426,7 @@ class RecorderTest(unittest.TestCase):
         self.assertTrue(self.native.entered.wait(3))
         self.recorder.cancel()
         self.assertTrue(wait_entered.wait(3))
-        second = RestartedRecorder("en", lambda _: None, outcome.put, outcome.put)
+        second = RestartedRecorder("en", lambda _: None, lambda *result: outcome.put(result), outcome.put)
         try:
             self.popen.side_effect = open_second
             engine._TinyASR.return_value = second_native
@@ -399,7 +439,7 @@ class RecorderTest(unittest.TestCase):
             self.assertTrue(second_native.entered.wait(3))
             self.assertFalse(self.native.closed.is_set())
             second.finish()
-            self.assertEqual(outcome.get(timeout=3), "en")
+            self.assertEqual(outcome.get(timeout=3), ("en", "manual"))
             self.assertEqual(second_native.audio, [("en", b"\x03\x04")])
         finally:
             reaped.set()
@@ -421,23 +461,51 @@ class RecorderTest(unittest.TestCase):
             self.mic.send(block)
             self.levels.get(timeout=3)
         self.recorder.finish()
-        self.assertEqual(self.terminal.get(timeout=3)[1:], ("done", "en en en"))
+        self.assertEqual(self.terminal.get(timeout=3)[1:], ("manual", "en en en"))
         self.assertEqual(self.native.starts, ["en"] * 3)
         self.assertEqual(self.native.audio, [("en", block) for block in blocks])
 
-    def test_queue_overload_stops_capture_without_emitting_partial_text(self):
+    def test_queue_overload_stops_capture_and_recovers_only_contiguous_audio(self):
         self.enterContext(patch.object(engine, "_QUEUE_FRAMES", 1))
+        overloaded = threading.Event()
+        self.recorder = self.make_recorder(overload=overloaded.set)
         self.native.release.clear()
         self.recorder.start()
         self.mic.send(b"\x00\x01")
         self.assertTrue(self.native.entered.wait(3))
         self.mic.send(b"\x00\x01" * engine._FRAME_BYTES)
         self.assertTrue(self.mic.closed.wait(3))
+        self.assertTrue(overloaded.is_set())
+        self.assertTrue(self.terminal.empty())
         self.native.release.set()
-        _, kind, message = self.terminal.get(timeout=3)
-        self.assertEqual(kind, "error")
-        self.assertIn("fell behind", message)
-        self.assertEqual(self.native.finishes, [])
+        self.assertEqual(self.terminal.get(timeout=3)[1:], ("overload", "en"))
+        self.assertEqual(self.native.audio, [("en", b"\x00\x01"),
+                                            ("en", b"\x00\x01" * (engine._FRAME_BYTES // 2))])
+        self.assertEqual(self.native.finishes, ["en"])
+
+    def test_limit_clears_caption_immediately_and_drains(self):
+        self.recorder = self.make_recorder(captions=True)
+
+        def push(block):
+            if block == b"\x00\x01":
+                return _partial([], [("guess", False)])
+            return wait_in_push(block)
+
+        wait_in_push = self.native.push
+        self.native.push = push
+        self.native.release.clear()
+        self.recorder.start()
+        self.mic.send(b"\x00\x01")
+        self.levels.get(timeout=3)
+        self.mic.send(b"\x00\x02")
+        self.assertTrue(self.native.entered.wait(3))
+        self.assertEqual(self.recorder.caption(), "guess")
+        self.recorder.finish("limit")
+        self.assertEqual(self.recorder.caption(), "")
+        self.assertTrue(self.mic.closed.wait(3))
+        self.native.release.set()
+        self.assertEqual(self.terminal.get(timeout=3)[1:], ("limit", "en"))
+        self.assertEqual(self.native.finishes, ["en"])
 
 
 if __name__ == "__main__":

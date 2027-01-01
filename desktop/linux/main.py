@@ -17,6 +17,13 @@ HERE = Path(__file__).resolve().parent
 CONFIG = Path(GLib.get_user_config_dir())
 SETTINGS = CONFIG / "tinyflow" / "settings.json"
 AUTOSTART = CONFIG / "autostart" / "org.tinyflow.Linux.desktop"
+RECORDING_LIMITS = {5: "5 minutes", 15: "15 minutes", 30: "30 minutes", 0: "Unlimited"}
+
+
+def recording_preferences(prefs):
+    limit = prefs.get("limitMinutes")
+    return prefs.get("captions") is True, (
+        limit if type(limit) is int and limit in RECORDING_LIMITS else 5)
 
 
 def write_file(path, data):
@@ -76,6 +83,9 @@ class TinyFlow:
         self.channel.set_inheritable(False)
         self.recorder = None
         self.processing = False
+        self.pending = None
+        self.target = None
+        self.limit_timer = self.caption_timer = None
         self.session = 0
         self.downloading = False
 
@@ -97,17 +107,19 @@ class TinyFlow:
             pass
         try:
             prefs = json.loads(SETTINGS.read_text())
-            if not isinstance(prefs, dict) or not isinstance(prefs.get("languages"), list):
+            if not isinstance(prefs, dict):
                 prefs = {}
         except (OSError, ValueError):
             prefs = {}
         self.shortcut = prefs.get("shortcut") or "Alt + Space"
-        self.selected = [c for c in prefs.get("languages", []) if isinstance(c, str)
+        languages = prefs.get("languages")
+        self.selected = [c for c in (languages if isinstance(languages, list) else []) if isinstance(c, str)
                          and c in engine.LANGUAGES and engine.installed(c)]
         self.current = prefs.get("current")
         if self.current not in self.selected:
             self.current = self.selected[0] if self.selected else ""
         self.start_enabled = prefs.get("autostart", True)
+        self.captions, self.limit_minutes = recording_preferences(prefs)
         for sig in (signal.SIGTERM, signal.SIGINT):
             GLibUnix.signal_add(GLib.PRIORITY_DEFAULT, sig, self.loop.quit)
         GLibUnix.fd_add_full(GLib.PRIORITY_DEFAULT, self.channel.fileno(),
@@ -119,9 +131,10 @@ class TinyFlow:
             from ui import UI
             self._ui = UI(self.toggle, self.cancel, self.switch, self.download,
                           self.select, self.autostart, lambda: self.reply(b"Q"),
-                          self.remove, self.check_idle)
+                          self.remove, self.check_idle, self.set_captions,
+                          self.set_limit, self.keep, RECORDING_LIMITS)
             self._ui.set_shortcut(self.shortcut)
-            self._ui.update(engine.LANGUAGES, self.selected, self.current, AUTOSTART.is_file())
+            self.sync_ui(AUTOSTART.is_file())
         return self._ui
 
     def reply(self, message):
@@ -150,7 +163,7 @@ class TinyFlow:
         return True
 
     def idle(self):
-        return not (self.downloading or self.recorder or (self._ui and self._ui.visible()))
+        return not (self.downloading or self.recorder or self.pending or (self._ui and self._ui.visible()))
 
     def check_idle(self, *_):
         if self.idle_timer is not None:
@@ -166,15 +179,28 @@ class TinyFlow:
             self.reply(b"I")
         return False
 
+    def sync_ui(self, enabled):
+        self._ui.update(engine.LANGUAGES, self.selected, self.current, enabled,
+                        self.captions, self.limit_minutes)
+
     def save(self):
         enabled = AUTOSTART.is_file()
         if self._ui:
-            self.ui.update(engine.LANGUAGES, self.selected, self.current, enabled)
+            self.sync_ui(enabled)
         try:
             write_file(SETTINGS, json.dumps(dict(languages=self.selected,
-                current=self.current, autostart=enabled, shortcut=self.shortcut)))
+                current=self.current, autostart=enabled, shortcut=self.shortcut,
+                captions=self.captions, limitMinutes=self.limit_minutes)))
         except OSError:
             self.ui.message("Could not save settings.")
+
+    def set_captions(self, enabled):
+        self.captions = enabled
+        self.save()
+
+    def set_limit(self, minutes):
+        self.limit_minutes = minutes
+        self.save()
 
     def autostart(self, enabled):
         try:
@@ -222,7 +248,7 @@ class TinyFlow:
         self.save()
 
     def remove(self, code):
-        if self.recorder:
+        if self.recorder or self.pending is not None:
             self.ui.message("Finish dictation before removing a language.")
             return
         self.selected.remove(code)
@@ -241,9 +267,8 @@ class TinyFlow:
         if self.processing:
             return
         if self.recorder:
-            self.processing = True
-            self.ui.processing()
             self.recorder.finish()
+            self.begin_processing()
             return
         if not self.current:
             self.ui.present()
@@ -253,27 +278,61 @@ class TinyFlow:
         self.session += 1
         token = self.session
 
-        def dispatch(fn, value):
+        def dispatch(fn, args):
             if token == self.session:
-                fn(value)
+                fn(*args)
 
         def on_main(fn):
-            return lambda value: GLib.idle_add(dispatch, fn, value)
+            return lambda *args: GLib.idle_add(dispatch, fn, args)
 
         try:
             # Begin buffering before GTK theme, font and window initialization.
             # GTK callbacks run only after the pill is ready on this main loop.
             self.recorder = engine.Recorder(self.current, on_main(lambda v: self.ui.level(v)),
-                                             on_main(self.done), on_main(self.fail))
+                                             on_main(self.done), on_main(self.fail),
+                                             captions=self.captions,
+                                             overload=on_main(self.begin_processing))
             self.recorder.start()
+            if self.limit_minutes:
+                self.limit_timer = GLib.timeout_add(self.limit_minutes * 60_000, self.timeout, token)
+            if self.captions:
+                self.caption_timer = GLib.timeout_add(80, self.refresh_caption, token)
             self.pill()
         except Exception as exc:
             self.fail(str(exc))
 
+    def timeout(self, token):
+        if token == self.session:
+            self.limit_timer = None
+            if self.recorder is not None and not self.processing:
+                self.recorder.finish("limit")
+                self.begin_processing()
+        return False
+
+    def refresh_caption(self, token):
+        if token != self.session:
+            return False
+        self.ui.caption(self.recorder.caption())
+        return True
+
+    def clear_timers(self):
+        for source in (self.limit_timer, self.caption_timer):
+            if source is not None:
+                GLib.source_remove(source)
+        self.limit_timer = self.caption_timer = None
+
+    def begin_processing(self):
+        if self.recorder is not None and not self.processing:
+            self.processing = True
+            self.clear_timers()
+            self.ui.processing()
+
     def reset(self):
         self.session += 1
+        self.clear_timers()
         self.processing = False
         self.recorder = None
+        self.pending = self.target = None
         if self._ui:
             self.ui.hide_bubble()
         self.check_idle()
@@ -289,10 +348,24 @@ class TinyFlow:
         self.ui.message(str(error))
         self.ui.present()
 
-    def done(self, text):
-        confirmed = self.processing
+    def done(self, text, reason):
+        if reason != "manual" and text.strip():
+            self.begin_processing()
+            self.recorder = None
+            self.pending = text
+            self.ui.offer_keep(reason)
+            return
+        target = self.target
         self.reset()
-        if confirmed and text.strip() and not insert(text, self.target):
+        if reason == "manual" and text.strip() and not insert(text, target):
+            self.ui.recover(text)
+
+    def keep(self):
+        if self.pending is None:
+            return
+        text, target = self.pending, self.target
+        self.reset()
+        if not insert(text, target):
             self.ui.recover(text)
 
 

@@ -11,7 +11,7 @@ try:
     from gi.repository import GtkLayerShell
 except (ValueError, ImportError) as exc:
     raise RuntimeError('TinyFlow requires GtkLayerShell 0.1') from exc
-from gi.repository import Gdk, GdkPixbuf, GLib, Gtk
+from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango
 
 CSS = b'''
 window { background: #101110; color: #f6f6f1; }
@@ -40,6 +40,8 @@ progressbar progress { background: #dafa87; border-radius: 5px; min-height: 4px;
 .pill button.confirm { background: #dafa87; color: #1a1b19; }
 .pill button.language { background: transparent; color: #f6f6f1; font-size: 13px; }
 .pill button:disabled { opacity: .5; }
+.pill.recovery button { padding: 0 12px; }
+.caption { background: #1a1b19; border: 1px solid #42443e; border-radius: 14px; padding: 8px 12px; }
 '''
 
 
@@ -59,15 +61,20 @@ def _button(text, callback, style=None):
 
 
 class UI:
-    def __init__(self, on_toggle, on_cancel, on_switch, on_download, on_select, on_autostart, on_quit, on_remove, on_visibility_change):
+    def __init__(self, on_toggle, on_cancel, on_switch, on_download, on_select,
+                 on_autostart, on_quit, on_remove, on_visibility_change,
+                 on_captions, on_limit, on_keep, limits):
         self.on_download, self.on_select = on_download, on_select
         self.on_remove = on_remove
         self.on_autostart = on_autostart
         self.on_toggle, self.on_cancel, self.on_switch = on_toggle, on_cancel, on_switch
         self.on_quit = on_quit
         self.on_visibility_change = on_visibility_change
+        self.on_captions, self.on_limit, self.on_keep = on_captions, on_limit, on_keep
+        self.limits = limits
         self.languages, self.selected, self.current = {}, [], ''
         self._autostart = False
+        self._captions, self._limit = False, 5
         self._message = ''
         self._shortcut = 'Alt + Space'
         self.window = self.bubble = None
@@ -96,7 +103,7 @@ class UI:
         self._ensure_style()
         self.window = Gtk.Window(title='TinyFlow')
         self.window.set_icon_from_file(str(Path(__file__).with_name('tinyflow.svg')))
-        self.window.set_default_size(390, 520)
+        self.window.set_default_size(390, 590)
         self.window.set_resizable(False)
         self.window.connect('delete-event', self._close)
         self.window.connect('hide', self._hidden)
@@ -143,6 +150,22 @@ class UI:
         self.autostart.connect('notify::active', self._autostart_changed)
         auto.pack_end(self.autostart, False, False, 0)
         settings.pack_start(auto, False, False, 0)
+        captions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        captions.pack_start(_label('Live captions', 'section'), True, True, 0)
+        self.caption_switch = Gtk.Switch()
+        self.caption_switch.set_tooltip_text('Show an on-device preview during your next dictation')
+        self.caption_switch.connect('notify::active', self._captions_changed)
+        captions.pack_end(self.caption_switch, False, False, 0)
+        settings.pack_start(captions, False, False, 0)
+        limit = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        limit.pack_start(_label('Recording limit', 'section'), True, True, 0)
+        self.limit_picker = Gtk.ComboBoxText()
+        for minutes, name in self.limits.items():
+            self.limit_picker.append(str(minutes), name)
+        self.limit_picker.set_tooltip_text('Applies to your next dictation')
+        self.limit_picker.connect('changed', self._limit_changed)
+        limit.pack_end(self.limit_picker, False, False, 0)
+        settings.pack_start(limit, False, False, 0)
         shortcut = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
         shortcut.pack_start(_label('Start or finish dictation', 'muted'), True, True, 0)
         self.shortcut = _label(self._shortcut, 'shortcut')
@@ -179,9 +202,20 @@ class UI:
         GtkLayerShell.set_anchor(self.bubble, GtkLayerShell.Edge.BOTTOM, True)
         GtkLayerShell.set_margin(self.bubble, GtkLayerShell.Edge.BOTTOM, 28)
         GtkLayerShell.set_exclusive_zone(self.bubble, 0)
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.bubble.add(root)
+        self.caption_label = _label('', 'caption')
+        self.caption_label.set_single_line_mode(True)
+        self.caption_label.set_ellipsize(Pango.EllipsizeMode.START)
+        self.caption_label.set_width_chars(36)
+        self.caption_label.set_max_width_chars(36)
+        self.caption_label.set_no_show_all(True)
+        root.pack_start(self.caption_label, False, False, 0)
         pill = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
+        self.pill = pill
+        pill.set_halign(Gtk.Align.CENTER)
         pill.get_style_context().add_class('pill')
-        self.bubble.add(pill)
+        root.pack_start(pill, False, False, 0)
         self.cancel = _button('×', self.on_cancel, 'flat')
         self.cancel.set_tooltip_text('Cancel dictation')
         pill.pack_start(self.cancel, False, False, 0)
@@ -195,6 +229,15 @@ class UI:
         self.confirm = _button('✓', self.on_toggle, 'confirm')
         self.confirm.set_tooltip_text('Finish dictation')
         pill.pack_start(self.confirm, False, False, 0)
+        self.recovery = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
+        self.recovery.get_style_context().add_class('pill')
+        self.recovery.get_style_context().add_class('recovery')
+        self.recovery_label = _label('')
+        self.recovery.pack_start(self.recovery_label, True, True, 10)
+        self.recovery.pack_start(_button('Discard', self.on_cancel, 'flat'), False, False, 0)
+        self.recovery.pack_start(_button('Keep', self.on_keep, 'confirm'), False, False, 0)
+        self.recovery.set_no_show_all(True)
+        root.pack_start(self.recovery, False, False, 0)
 
     @staticmethod
     def _clear_background(_widget, cr):
@@ -215,10 +258,11 @@ class UI:
         self.window.show_all()
         self.window.present()
 
-    def update(self, languages: dict[str, str], selected: list[str], current: str, autostart: bool):
+    def update(self, languages, selected, current, autostart, captions, limit):
         changed = (self.languages, self.selected, self.current) != (languages, selected, current)
         self.languages, self.selected, self.current = dict(languages), list(selected), current
         self._autostart = autostart
+        self._captions, self._limit = captions, limit
         self._rows_dirty |= changed
         if self.window is not None and self.window.get_visible():
             self._sync_window()
@@ -226,6 +270,8 @@ class UI:
     def _sync_window(self):
         self._syncing = True
         self.autostart.set_active(self._autostart)
+        self.caption_switch.set_active(self._captions)
+        self.limit_picker.set_active_id(str(self._limit))
         self._syncing = False
         self.status.set_text(self._message)
         self.shortcut.set_text(self._shortcut)
@@ -298,6 +344,15 @@ class UI:
     def _autostart_changed(self, switch, _property):
         if not self._syncing:
             self.on_autostart(switch.get_active())
+
+    def _captions_changed(self, switch, _property):
+        if not self._syncing:
+            self.on_captions(switch.get_active())
+
+    def _limit_changed(self, picker):
+        active = picker.get_active_id()
+        if not self._syncing and active is not None:
+            self.on_limit(int(active))
 
     def progress(self, code, percent):
         existed = code in self.downloads
@@ -377,6 +432,7 @@ class UI:
     def record(self, short_code: str, can_switch: bool):
         self._build_bubble()
         self._processing = False
+        self.recovery.hide()
         self.wave.set_tooltip_text(None)
         self._can_switch = can_switch
         self.switch.set_label(short_code.upper())
@@ -390,8 +446,18 @@ class UI:
     def level(self, value: float):
         self._level = max(0.0, min(1.0, float(value)))
 
+    def caption(self, text):
+        if self.bubble is None:
+            return
+        label = self.caption_label
+        text = " ".join(text.split())
+        if label.get_text() != text:
+            label.set_text(text)
+        label.set_visible(bool(text))
+
     def processing(self):
         self._processing = True
+        self.caption('')
         if self.bubble is None or not self.bubble.get_visible():
             return
         self.cancel.set_sensitive(True)
@@ -400,8 +466,23 @@ class UI:
         self.wave.set_tooltip_text('Processing…')
         self.wave.queue_draw()
 
+    def offer_keep(self, reason):
+        self.caption('')
+        self.pill.hide()
+        self.recovery_label.set_text(
+            'Recognition fell behind. Keep partial text?' if reason == 'overload'
+            else 'Recording limit reached')
+        for child in self.recovery.get_children():
+            child.show()
+        self.recovery.show()
+        if self._timer is not None:
+            GLib.source_remove(self._timer)
+            self._timer = None
+
     def hide_bubble(self):
         if self.bubble is not None:
+            self.caption('')
+            self.recovery.hide()
             self.bubble.hide()
             self.wave.set_tooltip_text(None)
         if self._timer is not None:

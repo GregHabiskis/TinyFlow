@@ -15,6 +15,7 @@ from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango
 
 CSS = b'''
 window { background: #101110; color: #f6f6f1; }
+headerbar { background: #101110; color: #f6f6f1; border: none; box-shadow: none; }
 window.bubble-window { background: transparent; }
 .root { padding: 24px; background: #101110; }
 .title { font-size: 24px; font-weight: 800; letter-spacing: -0.6px; }
@@ -28,6 +29,11 @@ button.accent { background: #dafa87; color: #1a1b19; }
 button.accent:hover { background: #e5ffab; }
 button.flat { background: transparent; color: #bcbeb6; }
 button.flat:hover { background: #343630; color: #fff; }
+button.language-row { background: transparent; padding: 5px 8px; font-weight: normal; }
+button.language-row:hover { background: #343630; }
+.active-badge { background: #39452b; color: #dafa87; border-radius: 12px; padding: 3px 10px; font-size: 12px; font-weight: 700; }
+button.trash { padding: 6px 9px; }
+button.trash:hover { color: #ffaaa2; }
 .shortcut { background: #343630; color: #f6f6f1; border-radius: 7px; padding: 5px 9px; font-weight: 700; }
 switch { background: #42443e; border: 0; box-shadow: none; }
 switch:checked { background: #dafa87; }
@@ -41,6 +47,7 @@ progressbar progress { background: #dafa87; border-radius: 5px; min-height: 4px;
 .pill button.language { background: transparent; color: #f6f6f1; font-size: 13px; }
 .pill button:disabled { opacity: .5; }
 .pill.recovery button { padding: 0 12px; }
+.pill.recovery button.confirm { padding: 0 24px; }
 .caption { background: #1a1b19; border: 1px solid #42443e; border-radius: 14px; padding: 8px 12px; }
 '''
 
@@ -307,13 +314,23 @@ class UI:
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
             box.get_style_context().add_class('row')
             line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-            line.pack_start(_label(self.languages.get(code, code)), True, True, 0)
+            name = self.languages.get(code, code)
+            choose = Gtk.Button()
+            choose.get_style_context().add_class('language-row')
+            choose.connect('clicked', lambda _, c=code: self.on_select(c))
+            choose.get_accessible().set_name(name + (' (active)' if code == self.current else ''))
+            content = Gtk.Box(spacing=8)
+            content.pack_start(_label(name), True, True, 0)
             if code == self.current:
-                line.pack_end(_label('Active', 'muted'), False, False, 0)
-            else:
-                line.pack_end(_button('Select', lambda c=code: self.on_select(c), 'flat'), False, False, 0)
-            remove = _button('×', lambda c=code: self.on_remove(c), 'flat')
-            remove.set_tooltip_text('Remove ' + self.languages.get(code, code))
+                content.pack_end(_label('Active', 'active-badge'), False, False, 0)
+            choose.add(content)
+            line.pack_start(choose, True, True, 0)
+            remove = Gtk.Button.new_from_icon_name('user-trash-symbolic', Gtk.IconSize.BUTTON)
+            remove.get_style_context().add_class('flat')
+            remove.get_style_context().add_class('trash')
+            remove.connect('clicked', lambda _, c=code: self.on_remove(c))
+            remove.set_tooltip_text('Remove ' + name)
+            remove.get_accessible().set_name('Remove ' + name)
             line.pack_end(remove, False, False, 0)
             box.pack_start(line, False, False, 0)
             self._add_progress(box, code)

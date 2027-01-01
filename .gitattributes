@@ -1,0 +1,7 @@
+# Keep executable scripts and the generated catalog portable across checkouts.
+desktop/linux/catalog.json text eol=lf
+desktop/linux/AppRun text eol=lf
+desktop/linux/main.py text eol=lf
+desktop/linux/build.sh text eol=lf
+desktop/windows/build.sh text eol=lf
+desktop/windows/test-wine.sh text eol=lf

@@ -1,6 +1,6 @@
 # TinyFlow for Windows
 
-Version **0.14.0 (Build 14)**.
+[Download TinyFlow v0.15.0 for Windows](https://github.com/apowaf/TinyFlow/releases/download/v0.15.0/TinyFlow-Setup.exe) · [Release checksums](https://github.com/apowaf/TinyFlow/releases/tag/v0.15.0)
 
 Offline dictation for Windows 10 (version 1607 or later) and Windows 11,
 x64. This port uses Rust, native Windows controls and TinyASR. **One file

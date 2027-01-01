@@ -1,8 +1,8 @@
 # TinyFlow for Linux
 
-An independent desktop port for x86-64 Linux running Niri (Wayland), tested
-on CachyOS with Noctalia. Uses TinyFlow's Android language catalog and native
-TinyASR engine.
+[Download TinyFlow v0.15.0 for Linux](https://github.com/apowaf/TinyFlow/releases/download/v0.15.0/TinyFlow-x86_64.AppImage) · [Setup](#getting-started) · [Release checksums](https://github.com/apowaf/TinyFlow/releases/tag/v0.15.0)
+
+This x86-64 AppImage runs on Niri with Wayland. It uses GTK 3, GLib/GI and PulseAudio-compatible audio, including PipeWire Pulse. It has been tested on CachyOS with Noctalia.
 
 ## 10 MiB at idle, including swap
 
@@ -39,7 +39,15 @@ before speaking. These are single-run observations, not latency guarantees.
 
 ## Getting started
 
-Run `TinyFlow-x86_64.AppImage` once from a permanent location. It starts
+From the download directory, install the AppImage at the path used by the shortcut below and start it once.
+
+```sh
+mkdir -p "$HOME/.local/bin"
+install -m 755 TinyFlow-x86_64.AppImage "$HOME/.local/bin/TinyFlow.AppImage"
+"$HOME/.local/bin/TinyFlow.AppImage" --show
+```
+
+TinyFlow starts
 in the system tray and registers an XDG login entry. Click its icon to
 choose languages, change login startup, or quit. Closing the window leaves
 the tray running. `--show` opens the control center directly.

@@ -8,18 +8,20 @@
 
 <br>
 
-**Free, open-source, 100% offline voice dictation for Android** — right alongside your existing keyboard.
+**Offline voice dictation for Android, Windows and Linux.**
+
+Speak in 94 languages, dialects and scripts. TinyFlow recognizes speech and adds punctuation on your device. No account or subscription is required.
 
 <br>
 
-[![Beta Release](https://img.shields.io/badge/beta-v0.14.0%20%C2%B7%20build%2014-dafa87?style=for-the-badge&labelColor=1a1b19)](https://github.com/apowaf/TinyFlow/releases)
+[![Latest release](https://img.shields.io/badge/release-v0.15.0%20%C2%B7%20build%2015-dafa87?style=for-the-badge&labelColor=1a1b19)](https://github.com/apowaf/TinyFlow/releases)
 [![Android 9+ ARM64](https://img.shields.io/badge/Android%209%2B-arm64--v8a-23664d?style=for-the-badge&labelColor=1a1b19)](#download)
 [![94 Languages](https://img.shields.io/badge/Languages-94%20Offline-2353ac?style=for-the-badge&labelColor=1a1b19)](#open-source-models--provenance)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-4a4c45?style=for-the-badge&labelColor=1a1b19)](LICENSE)
 [![ASR: TinyASR Apache-2.0](https://img.shields.io/badge/ASR-TinyASR%20Apache--2.0-7349ba?style=for-the-badge&labelColor=1a1b19)](https://github.com/dkaraush/tinyasr)
 
 <p>
-  <a href="#download">Download APK</a> •
+  <a href="#download">Downloads</a> •
   <a href="#demo">Demo</a> •
   <a href="#screenshots">Screenshots</a> •
   <a href="#why-tinyflow">Why TinyFlow</a> •
@@ -30,8 +32,7 @@
 
 </div>
 
-> [!NOTE]
-> TinyFlow is available for **Android (64-bit ARM, Android 9+)**. Experimental [Linux and Windows builds](#desktop-builds-experimental) are available from source.
+**[Android](https://github.com/apowaf/TinyFlow/releases/download/v0.15.0/TinyFlow.apk) · [Android Lite](https://github.com/apowaf/TinyFlow/releases/download/v0.15.0/TinyFlow-Lite.apk) · [Windows](https://github.com/apowaf/TinyFlow/releases/download/v0.15.0/TinyFlow-Setup.exe) · [Linux](https://github.com/apowaf/TinyFlow/releases/download/v0.15.0/TinyFlow-x86_64.AppImage)**
 
 ---
 
@@ -99,6 +100,8 @@ Tools like **Wispr Flow** proved how effortless voice-first typing can feel — 
 
 ### Highlights
 
+- **Desktop shortcuts** — Start dictation in a text field on Windows or Niri. The floating controls show optional live captions and let you switch languages.
+- **Offline language detection on Android** — Pick the installed languages TinyFlow should listen for and download TinyLID once.
 - **Keep your keyboard** — Use the keyboard mic or Quick Settings to bring up floating controls when you need them.
 - **Automatic punctuation & formatting** — On-device voice activity detection (`Silero VAD`) and punctuation/capitalization (`TinyPar`) produce clean text ready to send.
 - **Persistent bubble (TinyFlow only)** — Hold to talk, tap or slide inward for hands-free mode, drag down to cancel, or snooze for 10 minutes with shake-to-wake.
@@ -110,11 +113,18 @@ Tools like **Wispr Flow** proved how effortless voice-first typing can feel — 
 
 ## Download
 
-Grab the latest **Beta APK** from [**GitHub Releases**](https://github.com/apowaf/TinyFlow/releases).
+[TinyFlow v0.15.0 · Build 15](https://github.com/apowaf/TinyFlow/releases/tag/v0.15.0) includes four downloads. The release notes list the SHA-256 checksums.
 
-### Which build should I use?
+| Download | Requirements | Getting started |
+| --- | --- | --- |
+| [TinyFlow.apk](https://github.com/apowaf/TinyFlow/releases/download/v0.15.0/TinyFlow.apk) | Android 9+ ARM64 | Use the keyboard mic or Quick Settings. Android 13+ also supports the persistent bubble. |
+| [TinyFlow-Lite.apk](https://github.com/apowaf/TinyFlow/releases/download/v0.15.0/TinyFlow-Lite.apk) | Android 9+ ARM64 | Use the keyboard mic or Quick Settings without an accessibility service. |
+| [TinyFlow-Setup.exe](https://github.com/apowaf/TinyFlow/releases/download/v0.15.0/TinyFlow-Setup.exe) | Windows 10 (1607+) or 11, x64 | [Install for your account](desktop/windows/README.md). English is included. The installer is unsigned. |
+| [TinyFlow-x86_64.AppImage](https://github.com/apowaf/TinyFlow/releases/download/v0.15.0/TinyFlow-x86_64.AppImage) | Linux x86-64 with Niri on Wayland | [Make it executable and configure a shortcut](desktop/linux/README.md#getting-started). |
 
-**Android 9–12 (including 12L):** Choose Lite unless you already use the full app. Both builds offer the keyboard mic, Quick Settings and floating recording controls. The always-available bubble needs Android 13’s accessibility input API, so it stays disabled on older phones. On Android 9, background apps can read the clipboard; prefer the keyboard mic for private text.
+### Which Android build should I use?
+
+On **Android 9–12L**, choose Lite unless you already use the full app. Both Android builds offer the keyboard mic, Quick Settings and floating recording controls. The always-available bubble needs Android 13’s accessibility input API, so it stays disabled on older phones. On Android 9, background apps can read the clipboard. Use the keyboard mic for private text.
 
 Both **TinyFlow** (`org.tinyflow`) and **TinyFlow Lite** (`org.tinyflow.lite`) are available for download. **TinyFlow** is intended for users who want the optional persistent bubble. **TinyFlow Lite** is intended for users who prefer on-demand dictation without accessibility access or persistent bubble services.
 
@@ -129,6 +139,7 @@ If you previously installed the **Smaller** build (`org.tinyflow`), you will nee
 | HeliBoard microphone | Yes | Yes |
 | Quick Settings tile | Yes | Yes |
 | On-demand floating controls | Yes | Yes |
+| Offline language detection | Yes | Yes |
 | Mid-recording language switching | Yes | Yes |
 | Configurable recording duration | Yes | Yes |
 | Unlimited recording option | Yes | Yes |
@@ -142,7 +153,7 @@ If you previously installed the **Smaller** build (`org.tinyflow`), you will nee
 | Notification permission | Optional (Android 13+) | No |
 | External speech recognition requests | No | No |
 
-### Quick Start
+### Android quick start
 
 1. **Install the APK** on an `arm64-v8a` device running **Android 9 or newer**.
 2. **Choose a language** — Open the app, tap **Change**, search from 94 options, and download your pack once for offline use (~30–39 MiB).
@@ -157,30 +168,28 @@ If you fold or unfold your phone while recording with the persistent bubble, Tin
 
 Turn on **Appearance → Live captions** in either build to preview speech above the recording controls. Dimmed words are guesses and can change. Captions are off by default and disappear when you stop or cancel.
 
-**Recording limit:** Keyboard mic and Quick Settings recordings default to **5 minutes** and can be set to **5 minutes**, **15 minutes**, **30 minutes**, or **Unlimited** under **Recording limit** on Main. Switching languages does not reset the timer. When a limit is reached, microphone capture stops and TinyFlow finishes processing the audio already captured, then displays **Recording limit reached** so you can confirm or discard the transcript. Nothing is automatically inserted or copied.
+Keyboard mic and Quick Settings recordings default to **5 minutes**. Under **Recording limit** on Main you can also choose **15 minutes**, **30 minutes** or **Unlimited**. Switching languages does not reset the timer. When a limit is reached, microphone capture stops and TinyFlow finishes processing the audio already captured, then displays **Recording limit reached** so you can confirm or discard the transcript. Nothing is automatically inserted or copied.
 
 If the phone cannot keep up, recording stops and **Keep partial text?** lets you accept or discard the portion it decoded. If the keyboard reports that insertion failed, **Copy instead?** offers to copy that text. Nothing is copied by that prompt until you confirm.
 
 ---
 
-## Desktop builds (experimental)
+## Desktop builds
 
 | Platform | Build | Getting started |
 | :--- | :--- | :--- |
 | Linux x86-64, Niri / Wayland | `TinyFlow-x86_64.AppImage` | [Linux guide](desktop/linux/README.md) |
 | Windows 10/11 x64 | `TinyFlow-Setup.exe` with English included | [Windows guide](desktop/windows/README.md) |
 
-Use the dictation shortcut (default **Alt+Space**) to start speaking and
-press it again to insert the transcript. The floating controls let you
+Press **Alt+Space** on Windows or your configured shortcut on Niri. Wait for the recording controls, speak, then press the shortcut again to insert the transcript. The floating controls let you
 cancel or switch languages mid-sentence.
 
-Both desktop ports follow **v0.14.0 beta (Build 14)**. In the Control Center,
-turn on live captions to preview words while you speak, or change the
+In the Control Center, turn on live captions to preview words while you speak, or change the
 five-minute recording limit to 15 minutes, 30 minutes or Unlimited. At the
 limit, recording stops and you decide whether to keep or discard the text.
 See [desktop build instructions](desktop/README.md) for both ports.
 
-**Linux memory use:** In a paired speech test before the Build 14 update, TinyFlow returned to **8.4 MiB**
+**Linux memory use:** In an earlier paired speech test, TinyFlow returned to **8.4 MiB**
 of proportional RAM after dictation, down from **128.2 MiB** before optimization.
 In a separate idle snapshot, TinyFlow used **10.03 MiB** of proportional RAM
 plus swap versus **510.35 MiB** for Hex. Uptime and usage differed, and most
@@ -189,7 +198,7 @@ apply to Linux only.
 
 ## Gestures & Controls
 
-In either build, tap **✓** to insert text from the keyboard mic or copy it from Quick Settings. Tap **×** to discard. The gestures below apply to **TinyFlow**'s optional persistent bubble.
+In either Android build, tap **✓** to insert text from the keyboard mic or copy it from Quick Settings. Tap **×** to discard. The gestures below apply to **TinyFlow**'s optional persistent bubble.
 
 | Goal | Gesture |
 | :--- | :--- |
@@ -203,12 +212,12 @@ In either build, tap **✓** to insert text from the keyboard mic or copy it fro
 
 ## Privacy & Safety
 
-Both builds need microphone access for dictation and internet access for model downloads. **TinyFlow Lite** does not monitor which text fields are focused through Android accessibility. Neither build accepts speech recognition requests from other apps.
+All platforms use the microphone for dictation and need internet access to download additional models. On desktop, keep the intended field focused. A browser tab or password field can share a window with another field. **TinyFlow Lite** does not monitor which text fields are focused through Android accessibility. Neither Android build accepts speech recognition requests from other apps.
 
 Keyboard dictation inserts the transcript as-is without reading text around the cursor. Quick Settings copies confirmed text to the system clipboard; marking it sensitive hides previews on supported systems but does not make it private storage.
 
-- **Zero audio retention** — Audio is captured as 16 kHz mono PCM16 in memory only, streamed through a bounded queue to TinyASR, and immediately discarded. Touching the bubble pre-primes audio so early syllables aren't clipped; dragging immediately discards that buffer before decoding.
-- **Minimal accessibility scope** — The accessibility service checks window bounds, focused editor metadata, and the active input connection strictly to position the bubble and insert text. It never requests view node trees or reads surrounding text, skips password and non-text fields, and cancels immediately if focus changes or the screen locks.
+- **Audio stays in memory.** Android auto-detection can replay up to a minute of audio when you change languages. TinyFlow releases the buffer when the recording ends or the replay window expires.
+- **Limited Android accessibility access.** The persistent bubble uses window bounds and editor metadata. It skips password and non-text fields and never reads the surrounding text. A screen lock cancels dictation. If a fold changes the editor session, TinyFlow offers manual recovery.
 - **Fallback copy** — If a custom editor ignores `commitText`, the last transcript is kept in memory for up to 2 minutes under **Last dictation** on Main (cleared on the next dictation, dismissal, screen lock, or disconnect). Copying marks the clipboard entry as sensitive.
 
 ---
@@ -221,6 +230,7 @@ TinyFlow is built on top of open-source speech recognition software and publicly
 | :--- | :--- | :--- | :--- |
 | **TinyASR** | [dkaraush/tinyasr](https://github.com/dkaraush/tinyasr/tree/c2e03f26442ab2e4b9e14c3919a85eede2f86d84) | Lightweight Rust INT4 Zipformer ASR engine with C API | [Apache-2.0](app/src/main/assets/TinyASR-LICENSE.txt) |
 | **Language Packs (`.tzf`)** | [TelegramMessenger/TinyASR](https://huggingface.co/TelegramMessenger/TinyASR/tree/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models) | 37 quantized multilingual acoustic/ASR model packs covering 94 options | [Apache-2.0](app/src/main/assets/TinyASR-LICENSE.txt) |
+| **TinyLID** | [TelegramMessenger/TinyASR](https://huggingface.co/TelegramMessenger/TinyASR/tree/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models) | Optional offline language detection on Android | [Apache-2.0](app/src/main/assets/TinyASR-LICENSE.txt) |
 | **Silero VAD (`silero_vad.onnx`)** | Bundled in [TelegramMessenger/TinyASR](https://huggingface.co/TelegramMessenger/TinyASR/tree/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models) | On-device voice activity detection | [Apache-2.0](app/src/main/assets/TinyASR-LICENSE.txt) |
 | **TinyPar (`tinypar.tpar`)** | Bundled in [TelegramMessenger/TinyASR](https://huggingface.co/TelegramMessenger/TinyASR/tree/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models) | Automatic punctuation, capitalization, and paragraph reflow | [Apache-2.0](app/src/main/assets/TinyASR-LICENSE.txt) |
 
@@ -231,13 +241,19 @@ TinyFlow is built on top of open-source speech recognition software and publicly
 
 ## Build from Source
 
-See [docs/BUILDING.md](docs/BUILDING.md) for full prerequisites (JDK 17+, Rust, `cargo-ndk 4.1.2`, Android SDK 36 / NDK `28.2.13676358`), architecture overview, and JVM + on-device instrumentation tests.
+For Windows and Linux, follow the [desktop build guide](desktop/README.md#build-from-source).
+
+For Android, see [docs/BUILDING.md](docs/BUILDING.md) for full prerequisites (JDK 17+, Rust, `cargo-ndk 4.1.2`, Android SDK 36 / NDK `28.2.13676358`), architecture overview, and JVM + on-device instrumentation tests.
 
 ```powershell
 rustup target add aarch64-linux-android
 cargo install cargo-ndk --version 4.1.2 --locked
 .\gradlew.bat :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
 ```
+
+## Contributors
+
+Thank you to [@asami-me](https://github.com/asami-me) for keeping dictation active on [foldable phones](https://github.com/apowaf/TinyFlow/pull/10) and adding [offline language detection](https://github.com/apowaf/TinyFlow/pull/11). Thank you to [@GregHabiskis](https://github.com/GregHabiskis) for bringing TinyFlow to [Windows and Linux](https://github.com/apowaf/TinyFlow/pull/12) and extending [Android support back to Android 9](https://github.com/apowaf/TinyFlow/pull/14).
 
 ### Contributing
 

@@ -1,9 +1,16 @@
 # TinyFlow for desktop
 
-These experimental Linux and Windows ports track [TinyFlow v0.14.0 beta
-(Build 14)](https://github.com/apowaf/TinyFlow/releases/tag/v0.14.0-beta).
-Use the Control Center to enable live captions (off by default) and choose
-a recording limit: 5 minutes by default, 15 minutes, 30 minutes or Unlimited.
+[TinyFlow v0.15.0](https://github.com/apowaf/TinyFlow/releases/tag/v0.15.0) is available for Windows and Linux.
+
+| Download | Setup |
+| --- | --- |
+| [Windows x64 installer](https://github.com/apowaf/TinyFlow/releases/download/v0.15.0/TinyFlow-Setup.exe) | [Windows 10 and 11](windows/README.md) with English included |
+| [Linux x86-64 AppImage](https://github.com/apowaf/TinyFlow/releases/download/v0.15.0/TinyFlow-x86_64.AppImage) | [Niri on Wayland](linux/README.md#getting-started) with a custom shortcut |
+
+Thanks to [@GregHabiskis](https://github.com/GregHabiskis) for both desktop apps and [@asami-me](https://github.com/asami-me) for offline language detection and foldable support on Android.
+
+Use the Control Center to enable live captions and choose a recording limit.
+The default is 5 minutes. You can also choose 15 minutes, 30 minutes or Unlimited.
 Switching languages keeps the earlier speech and does not restart the timer.
 
 Captions are a preview. The recognizer may revise them before you finish.

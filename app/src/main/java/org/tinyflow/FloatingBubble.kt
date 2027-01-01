@@ -159,6 +159,8 @@ internal class FloatingBubble(
     private var visible = false
     private var active = false
     private val gesture = BubbleGesture(ViewConfiguration.get(context).scaledTouchSlop)
+    /** True while a finger is holding the bubble for push-to-talk. */
+    val holding: Boolean get() = gesture.holding
     private var slideAnimator: ValueAnimator? = null
     private var downX = 0f
     private var downY = 0f
@@ -578,7 +580,11 @@ internal class FloatingBubble(
         if (attached) return
         measureScreen()
         applyStyle()
-        wm.addView(row, params)
+        if (hostToken == null) {
+            if (!addOverlay(row, params)) return
+        } else {
+            wm.addView(row, params)
+        }
         attached = true
         prefs.registerOnSharedPreferenceChangeListener(preferenceListener)
         modelScope = CoroutineScope(Dispatchers.Main.immediate + Job()).also { scope ->
@@ -610,6 +616,7 @@ internal class FloatingBubble(
 
     fun show(imeTop: Int = Int.MAX_VALUE) {
         if (!attached) prepare()
+        if (!attached) return
         if (screen.isEmpty) {
             measureScreen()
             applyStyle()
@@ -670,7 +677,7 @@ internal class FloatingBubble(
         modelScope?.cancel()
         modelScope = null
         prefs.unregisterOnSharedPreferenceChangeListener(preferenceListener)
-        if (attached) wm.removeViewImmediate(row)
+        if (attached) removeOverlay(row)
         attached = false
         resetBounds()
     }
@@ -683,7 +690,7 @@ internal class FloatingBubble(
         if (!slide || !visible || targetX == params.x || !ValueAnimator.areAnimatorsEnabled()) {
             params.x = targetX
             if (attached) {
-                wm.updateViewLayout(row, params)
+                updateOverlay(row, params)
                 positionCaption()
             }
             return
@@ -695,7 +702,7 @@ internal class FloatingBubble(
                 val left = frame.animatedValue as Int
                 if (left != params.x && attached) {
                     params.x = left
-                    wm.updateViewLayout(row, params)
+                    updateOverlay(row, params)
                     positionCaption()
                 }
             }
@@ -740,7 +747,7 @@ internal class FloatingBubble(
     private fun dismissTarget() {
         if (!revealed) return
         cross.animate().cancel()
-        wm.removeViewImmediate(cross)
+        removeOverlay(cross)
         revealed = false
         armed = false
     }
@@ -787,7 +794,7 @@ internal class FloatingBubble(
             target.title = if (sleep) "TinyFlow snooze" else "TinyFlow cancel"
             target.x = centerX - target.width / 2
             target.y = centerY - target.height / 2
-            wm.addView(cross, target)
+            if (!addOverlay(cross, target)) return
             revealed = true
         }
 
@@ -801,7 +808,7 @@ internal class FloatingBubble(
             params.width = bubbleSize
             params.x = left
             params.y = top
-            wm.updateViewLayout(row, params)
+            updateOverlay(row, params)
         }
     }
 
@@ -882,7 +889,7 @@ internal class FloatingBubble(
         if (left != params.x || top != params.y) {
             params.x = left
             params.y = top
-            wm.updateViewLayout(row, params)
+            updateOverlay(row, params)
             positionCaption()
         }
     }

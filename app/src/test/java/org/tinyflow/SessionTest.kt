@@ -53,6 +53,52 @@ class SessionTest {
         assertFalse(test.confirm(initial))
     }
 
+    @Test fun retargetKeepsActiveDictationOnSameVerifiedEditor() {
+        val test = Session()
+        val start = initial.copy(inputType = 1, fieldId = 42, fieldName = "composer", imeAction = 4)
+        val moved = start.copy(generation = 9L, windowId = 7, displayId = 1)
+        test.start(start)
+        assertTrue(start.hasStableFieldId)
+        assertTrue(test.target!!.sameVerifiedEditor(moved))
+        assertFalse(test.target!!.sameEditor(moved.copy(fieldId = 43)))
+        assertFalse(test.target!!.sameEditor(moved.copy(fieldName = "other")))
+        assertFalse(test.target!!.sameEditor(moved.copy(imeAction = 6)))
+        assertFalse(test.target!!.sameEditor(moved.copy(app = "other")))
+        test.retarget(moved)
+        assertTrue(test.isVerified)
+        assertEquals(Confirmation.INSERT, test.confirmDelivery(moved))
+        assertEquals(Confirmation.REJECT, test.confirmDelivery(initial))
+    }
+
+    @Test fun retargetWithoutStableFieldIdRequiresManualRecovery() {
+        for (unstableId in listOf(0, -1)) {
+            val test = Session()
+            val chatA = initial.copy(inputType = 1, fieldId = unstableId, imeAction = 4)
+            val afterFold = chatA.copy(generation = 9L, windowId = 7, displayId = 1)
+            test.start(chatA)
+            assertFalse(chatA.hasStableFieldId)
+            assertTrue(chatA.sameEditor(afterFold))
+            assertFalse(chatA.sameVerifiedEditor(afterFold))
+            // Session stays active across the fold, but refuses blind auto-insert.
+            test.retarget(afterFold)
+            assertTrue(test.active)
+            assertFalse(test.isVerified)
+            assertEquals(Confirmation.MANUAL_RECOVERY, test.confirmDelivery(afterFold))
+            assertFalse(test.active)
+        }
+    }
+
+    @Test fun unverifiedRetargetStaysManualRecoveryAcrossFurtherRebinds() {
+        val test = Session()
+        val start = initial.copy(inputType = 1, fieldId = 0, imeAction = 4)
+        val folded = start.copy(generation = 5L, windowId = 7, displayId = 1)
+        val restarted = folded.copy(generation = 6L)
+        test.start(start)
+        test.retarget(folded, verified = false)
+        test.retarget(restarted, verified = true)
+        assertEquals(Confirmation.MANUAL_RECOVERY, test.confirmDelivery(restarted))
+    }
+
     @Test fun arbitraryDropPointSurvivesSavedFractionRoundTrip() {
         for (left in listOf(0, 79, 143, 257, 321, 348)) {
             for (top in listOf(0, 81, 410, 681, 748)) {

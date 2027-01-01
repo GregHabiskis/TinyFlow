@@ -401,8 +401,8 @@ fn control_rect(id: usize, compact: bool) -> RECT {
         AUTO => rect(38, 337 - shift, 381, 30),
         CAPTIONS => rect(38, 371 - shift, 381, 30),
         LIMIT => rect(286, 409 - shift, 133, 38),
-        QUIT => rect(309, 520 - shift, 124, 38),
-        CLOSE => rect(393, 29, 40, 36),
+        QUIT => rect(317, 524 - shift, 116, 30),
+        CLOSE => rect(403, 31, 30, 30),
         _ => rect(0, 0, 0, 0),
     }
 }
@@ -815,6 +815,10 @@ impl Center {
         }
     }
 
+    unsafe fn setting_label(&self, dc: HDC, label: &str, bounds: RECT) {
+        text(dc, label, bounds, self.fonts.get()[2], WHITE, SINGLE);
+    }
+
     unsafe fn paint(&self, hwnd: HWND) {
         let dpi = self.dpi.get();
         let model = self.model.borrow();
@@ -888,22 +892,7 @@ impl Center {
                 );
             }
             fill(24, 327 - shift, 409, 175, 16, CARD);
-            text(
-                dc,
-                "Recording limit",
-                r(38, 409 - shift, 220, 38),
-                strong,
-                WHITE,
-                SINGLE,
-            );
-            text(
-                dc,
-                "Start or finish dictation",
-                r(38, 459 - shift, 262, 29),
-                small,
-                MUTED,
-                SINGLE,
-            );
+            self.setting_label(dc, "Recording limit", r(38, 409 - shift, 220, 38));
             let shortcut_width =
                 (text_width(dc, &model.shortcut, strong) + px(20, dpi)).min(px(198, dpi));
             let shortcut = rect(
@@ -912,6 +901,9 @@ impl Center {
                 shortcut_width,
                 px(29, dpi),
             );
+            let mut label = r(38, 459 - shift, 381, 29);
+            label.right = shortcut.left - px(12, dpi);
+            self.setting_label(dc, "Start or finish dictation", label);
             box_fill(dc, shortcut, px(14, dpi), BUTTON);
             text(
                 dc,
@@ -951,6 +943,13 @@ impl Center {
         let backdrop = if id == QUIT || id == CLOSE { BG } else { CARD };
         box_fill(dc, bounds, 0, backdrop);
         let surface = match id {
+            CLOSE | QUIT => Some(if pressed {
+                rgb(168, 36, 48)
+            } else if hot {
+                rgb(218, 57, 69)
+            } else {
+                rgb(200, 50, 62)
+            }),
             ADD if !disabled => Some(if pressed {
                 rgb(189, 221, 108)
             } else if hot {
@@ -978,9 +977,16 @@ impl Center {
             _ => None,
         };
         if let Some(color) = surface {
-            box_fill(dc, bounds, if id == LIMIT { h } else { px(20, dpi) }, color);
+            let diameter = if matches!(id, LIMIT | CLOSE | QUIT) {
+                h
+            } else {
+                px(20, dpi)
+            };
+            box_fill(dc, bounds, diameter, color);
         }
-        let ink = if id == ADD && !disabled {
+        let ink = if matches!(id, CLOSE | QUIT) {
+            rgb(255, 255, 255)
+        } else if id == ADD && !disabled {
             PILL
         } else if disabled {
             DIM
@@ -995,14 +1001,7 @@ impl Center {
                 } else {
                     ("Live captions", model.live_captions)
                 };
-                text(
-                    dc,
-                    label,
-                    rect(0, 0, w - px(54, dpi), h),
-                    strong,
-                    WHITE,
-                    SINGLE,
-                );
+                self.setting_label(dc, label, rect(0, 0, w - px(54, dpi), h));
                 let x = w - px(44, dpi);
                 let cy = h / 2;
                 box_fill(
@@ -1088,8 +1087,8 @@ impl Center {
                 stroke(dc, &[(21, 18), (21, 22)], dpi, MUTED);
             }
             CLOSE => {
-                stroke(dc, &[(17, 15), (24, 22)], dpi, MUTED);
-                stroke(dc, &[(23, 15), (16, 22)], dpi, MUTED);
+                stroke(dc, &[(11, 11), (20, 20)], dpi, ink);
+                stroke(dc, &[(19, 11), (10, 20)], dpi, ink);
             }
             BACK | NEXT => {
                 let sign = if id == BACK { -1 } else { 1 };
@@ -1111,7 +1110,7 @@ impl Center {
                     label,
                     bounds,
                     strong,
-                    if matches!(id, SELECT | 4 | QUIT) && !hot {
+                    if matches!(id, SELECT | 4) && !hot {
                         MUTED
                     } else {
                         ink

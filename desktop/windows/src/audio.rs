@@ -10,9 +10,10 @@ use std::{
         Arc, Mutex,
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
+use crate::session::{End, RecordingLimit};
 use tinyasr::{Event, Options, Session};
 use windows_sys::Win32::Media::{
     Audio::{
@@ -29,16 +30,19 @@ const QUEUE_FRAMES: usize = 200;
 const ROTATE: usize = 60 * RATE;
 const PAUSE: usize = 900 * RATE / 1000;
 const POLL: Duration = Duration::from_millis(10);
+const CAPTION_INTERVAL: Duration = Duration::from_millis(100);
+const CAPTION_CHARS: usize = 160;
 static MIC: Mutex<()> = Mutex::new(());
 
 pub enum Command {
     Finish,
     Cancel,
-    Switch(String),
+    Switch(String, usize),
 }
 
 struct Frame {
     language: Arc<str>,
+    revision: usize,
     pcm: [i16; FRAME],
     len: usize,
     quiet: bool,
@@ -61,6 +65,7 @@ impl Frame {
         (
             Self {
                 language,
+                revision: 0,
                 pcm,
                 len,
                 quiet,
@@ -71,32 +76,112 @@ impl Frame {
 }
 
 #[derive(Default)]
-struct Transcript(String);
+struct Transcript {
+    final_text: String,
+    guess: String,
+    guess_join: bool,
+}
+
+fn space_between(left: &str, right: &str, join: bool) -> bool {
+    !join
+        && left.ends_with(|c: char| !c.is_whitespace())
+        && right.starts_with(|c: char| !c.is_whitespace())
+}
+
+fn append_words(text: &mut String, words: impl IntoIterator<Item = tinyasr::Word>) -> bool {
+    append_words_bounded(text, words, None)
+}
+
+fn append_words_bounded(
+    text: &mut String,
+    words: impl IntoIterator<Item = tinyasr::Word>,
+    max_chars: Option<usize>,
+) -> bool {
+    let mut first_join = None;
+    for word in words.into_iter().filter(|word| !word.text.is_empty()) {
+        first_join.get_or_insert(word.join);
+        if space_between(text, &word.text, word.join) {
+            text.push(' ');
+        }
+        if let Some(max_chars) = max_chars {
+            if let Some((i, _)) = word.text.char_indices().rev().nth(max_chars) {
+                text.clear();
+                text.push_str(&word.text[i..]);
+                continue;
+            }
+            text.push_str(&word.text);
+            // Keep one extra scalar to indicate that the visible tail was cut.
+            if text.len() > max_chars {
+                if let Some((i, _)) = text.char_indices().rev().nth(max_chars) {
+                    text.drain(..i);
+                }
+            }
+        } else {
+            text.push_str(&word.text);
+        }
+    }
+    first_join.unwrap_or(false)
+}
 
 impl Transcript {
-    fn accept(&mut self, events: Vec<Event>) {
+    fn accept(&mut self, events: Vec<Event>, captions: bool) -> bool {
+        let mut changed = false;
         for event in events {
             let words = match event {
                 Event::Replace(words) => {
-                    self.0.clear();
+                    self.final_text.clear();
                     words
                 }
                 Event::Commit(words) => words,
-                _ => continue,
-            };
-            for word in words {
-                if word.text.is_empty() {
+                Event::Partial { open, tail } if captions => {
+                    self.guess.clear();
+                    self.guess_join = append_words_bounded(
+                        &mut self.guess,
+                        open.into_iter().chain(tail),
+                        Some(CAPTION_CHARS),
+                    );
+                    changed = true;
                     continue;
                 }
-                if !word.join
-                    && self.0.ends_with(|c: char| !c.is_whitespace())
-                    && !word.text.starts_with(char::is_whitespace)
-                {
-                    self.0.push(' ');
-                }
-                self.0.push_str(&word.text);
-            }
+                _ => continue,
+            };
+            append_words(&mut self.final_text, words);
+            self.guess.clear();
+            changed = true;
         }
+        changed
+    }
+
+    fn preview(&self, prefix: &str) -> String {
+        let current = self.final_text.trim_start();
+        let first = if current.is_empty() {
+            &self.guess
+        } else {
+            current
+        };
+        let segment_space = if space_between(prefix, first, false) {
+            " "
+        } else {
+            ""
+        };
+        let guess_space = if space_between(current, &self.guess, self.guess_join) {
+            " "
+        } else {
+            ""
+        };
+        let parts = [prefix, segment_space, current, guess_space, &self.guess];
+        let mut suffix: Vec<_> = parts
+            .iter()
+            .rev()
+            .flat_map(|part| part.chars().rev())
+            .take(CAPTION_CHARS + 1)
+            .collect();
+        if suffix.len() > CAPTION_CHARS {
+            suffix.truncate(CAPTION_CHARS - 1);
+            suffix.push('…');
+        }
+        let bounded: String = suffix.into_iter().rev().collect();
+        bounded.split_whitespace().collect::<Vec<_>>().join(" ")
     }
 }
 
@@ -104,11 +189,15 @@ fn decode(
     mut next: impl FnMut() -> Option<Frame>,
     abort: &AtomicBool,
     load: impl Fn(&str) -> Result<tinyasr::Models, String>,
+    caption: Option<&dyn Fn(usize, String)>,
 ) -> Result<String, String> {
     let mut text = String::new();
     let mut pending = next();
     let mut loaded = None;
     let mut float = [0.0; FRAME];
+    let mut shown = (0, String::new());
+    let mut posted = None::<Instant>;
+    let mut dirty = false;
     while let Some(first) = pending.take() {
         if abort.load(Ordering::Acquire) {
             break;
@@ -140,7 +229,22 @@ fn decode(
             for (out, &sample) in float.iter_mut().zip(&frame.pcm[..frame.len]) {
                 *out = f32::from(sample) / 32768.0;
             }
-            transcript.accept(session.push(&float[..frame.len]));
+            dirty |= transcript.accept(session.push(&float[..frame.len]), caption.is_some());
+            if let Some(publish) = caption {
+                let now = Instant::now();
+                if dirty
+                    && !abort.load(Ordering::Acquire)
+                    && posted.is_none_or(|at| now.duration_since(at) >= CAPTION_INTERVAL)
+                {
+                    dirty = false;
+                    let update = (frame.revision, transcript.preview(&text));
+                    if update != shown {
+                        publish(update.0, update.1.clone());
+                        shown = update;
+                        posted = Some(now);
+                    }
+                }
+            }
             samples_seen += frame.len;
             if samples_seen >= ROTATE {
                 quiet = if frame.quiet { quiet + frame.len } else { 0 };
@@ -152,8 +256,8 @@ fn decode(
         if abort.load(Ordering::Acquire) {
             break;
         }
-        transcript.accept(session.finish());
-        let segment = transcript.0.trim();
+        dirty |= transcript.accept(session.finish(), false);
+        let segment = transcript.final_text.trim();
         if !segment.is_empty() {
             if !text.is_empty() {
                 text.push(' ');
@@ -182,6 +286,21 @@ struct WaveIn {
     slots: Option<Box<[Slot; BUFFERS]>>,
     prepared: usize,
     head: usize,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Queue {
+    Accepted,
+    Overload,
+    DecoderClosed,
+}
+
+fn enqueue(frames: &SyncSender<Frame>, frame: Frame) -> Queue {
+    match frames.try_send(frame) {
+        Ok(()) => Queue::Accepted,
+        Err(TrySendError::Full(_)) => Queue::Overload,
+        Err(TrySendError::Disconnected(_)) => Queue::DecoderClosed,
+    }
 }
 
 // WinMM may invoke this on a system thread; do not allocate, take locks, or
@@ -275,10 +394,11 @@ impl WaveIn {
     fn capture_ready(
         &mut self,
         language: &Arc<str>,
+        revision: usize,
         frames: &SyncSender<Frame>,
         level: &impl Fn(u32),
         requeue: bool,
-    ) -> Result<(), String> {
+    ) -> Result<bool, String> {
         let slots = self.slots.as_deref().expect("active capture buffers");
         // WinMM fills buffers in submission order, including successive laps.
         // Bound this pass even if a slow level callback lets WinMM catch up.
@@ -295,18 +415,17 @@ impl WaveIn {
                 return Err("Microphone returned an invalid PCM frame.".into());
             }
             if bytes != 0 {
-                let (frame, meter) = Frame::from_pcm(language.clone(), unsafe {
+                let (mut frame, meter) = Frame::from_pcm(language.clone(), unsafe {
                     &(&*slot.pcm.get())[..bytes / 2]
                 });
-                match frames.try_send(frame) {
-                    Ok(()) if requeue => level(meter),
-                    Ok(()) => {}
-                    Err(TrySendError::Full(_)) => {
-                        return Err(
-                            "Speech recognition fell behind. Try a shorter recording.".into()
-                        )
-                    }
-                    Err(TrySendError::Disconnected(_)) => return Ok(()),
+                frame.revision = revision;
+                match enqueue(frames, frame) {
+                    Queue::Accepted if requeue => level(meter),
+                    Queue::Accepted => {}
+                    // Stop capture at the first missing frame; the consecutive
+                    // prefix already queued can still be finalized.
+                    Queue::Overload => return Ok(true),
+                    Queue::DecoderClosed => return Ok(false),
                 }
             }
             if requeue {
@@ -319,7 +438,7 @@ impl WaveIn {
             }
             self.head = (self.head + 1) % BUFFERS;
         }
-        Ok(())
+        Ok(false)
     }
 
     fn close(&mut self) -> Result<(), String> {
@@ -387,10 +506,15 @@ fn record(
     commands: &Receiver<Command>,
     frames: &SyncSender<Frame>,
     state: &State,
+    limit: RecordingLimit,
     level: impl Fn(u32),
-) -> Result<(), String> {
+    stopping: impl Fn(),
+) -> Result<Option<End>, String> {
     let _mic = MIC.lock().unwrap_or_else(|poison| poison.into_inner());
     let mut input = None::<WaveIn>;
+    let mut deadline = None;
+    let mut end = None;
+    let mut revision = 0;
     while !state.stop.load(Ordering::Acquire) {
         let command = match commands.try_recv() {
             Ok(command) => Some(command),
@@ -398,16 +522,22 @@ fn record(
                 state.cancel();
                 break;
             }
-            Err(TryRecvError::Empty) if input.is_some() => match commands.recv_timeout(POLL) {
-                Ok(command) => Some(command),
-                Err(mpsc::RecvTimeoutError::Timeout) => None,
-                Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    state.cancel();
-                    break;
+            Err(TryRecvError::Empty) if input.is_some() => {
+                let wait = deadline.map_or(POLL, |at: Instant| {
+                    at.saturating_duration_since(Instant::now()).min(POLL)
+                });
+                match commands.recv_timeout(wait) {
+                    Ok(command) => Some(command),
+                    Err(mpsc::RecvTimeoutError::Timeout) => None,
+                    Err(mpsc::RecvTimeoutError::Disconnected) => {
+                        state.cancel();
+                        break;
+                    }
                 }
-            },
+            }
             Err(TryRecvError::Empty) => {
                 input = Some(WaveIn::open()?);
+                deadline = limit.deadline(Instant::now());
                 continue;
             }
         };
@@ -418,7 +548,15 @@ fn record(
         if state.stop.load(Ordering::Acquire) {
             break;
         }
-        let finishing = matches!(command, Some(Command::Finish));
+        end = End::requested(
+            deadline,
+            Instant::now(),
+            matches!(command, Some(Command::Finish)),
+        );
+        let finishing = end.is_some();
+        if end == Some(End::Limit) {
+            stopping();
+        }
         if let Some(input) = &mut input {
             if finishing {
                 // SAFETY: the mic is open and its buffers still belong to
@@ -429,23 +567,33 @@ fn record(
                     "Could not stop the microphone",
                 )?;
             }
-            input.capture_ready(&language, frames, &level, !finishing)?;
+            if input.capture_ready(&language, revision, frames, &level, !finishing)? {
+                end = Some(End::Overload);
+                stopping();
+                break;
+            }
         }
-        match command {
-            Some(Command::Finish) => break,
-            Some(Command::Switch(code)) => language = code.into(),
-            _ => {}
+        if finishing {
+            break;
+        }
+        if let Some(Command::Switch(code, next_revision)) = command {
+            language = code.into();
+            revision = next_revision;
         }
     }
-    input.as_mut().map_or(Ok(()), WaveIn::close)
+    input.as_mut().map_or(Ok(()), WaveIn::close)?;
+    Ok(end)
 }
 
 /// Record and decode on background threads. Cancel discards any pending result.
 pub fn run(
     code: String,
     mut commands: Receiver<Command>,
+    limit: RecordingLimit,
     level: impl Fn(u32) + Send + 'static,
-) -> Result<String, String> {
+    caption: Option<&dyn Fn(usize, String)>,
+    stopping: impl Fn() + Send,
+) -> Result<Option<(End, String)>, String> {
     let state = State::default();
     let (send, receive) = mpsc::sync_channel(QUEUE_FRAMES);
     let (recognition, capture) = thread::scope(|scope| {
@@ -454,7 +602,7 @@ pub fn run(
         let worker = thread::Builder::new()
             .name("tinyflow-capture".into())
             .spawn_scoped(scope, move || {
-                let result = record(code.into(), commands, &send, state, level);
+                let result = record(code.into(), commands, &send, state, limit, level, stopping);
                 if result.is_err() {
                     state.abort.store(true, Ordering::Release);
                 }
@@ -475,7 +623,12 @@ pub fn run(
             })
             .map_err(|error| format!("Could not start microphone worker: {error}"))?;
         let stop = StopOnDrop(state);
-        let recognition = decode(|| receive.recv().ok(), &state.abort, crate::models::load);
+        let recognition = decode(
+            || receive.recv().ok(),
+            &state.abort,
+            crate::models::load,
+            caption,
+        );
         drop(stop);
         let capture = worker
             .join()
@@ -487,9 +640,9 @@ pub fn run(
             .try_iter()
             .any(|cmd| matches!(cmd, Command::Cancel))
     {
-        return Ok(String::new());
+        return Ok(None);
     }
-    recognition.and_then(|text| capture.map(|()| text))
+    recognition.and_then(|text| capture.map(|end| end.map(|end| (end, text))))
 }
 
 #[cfg(test)]
@@ -508,33 +661,93 @@ mod tests {
     #[test]
     fn final_replace_honors_join_and_whitespace() {
         let mut text = Transcript::default();
-        text.accept(vec![Event::Commit(vec![word("discard", false)])]);
-        text.accept(vec![
-            Event::Replace(vec![
-                word("Hello", false),
-                word(",", true),
-                word("世界", false),
-                word("！", true),
-                word("\n\n", true),
-            ]),
-            Event::Commit(vec![
-                word("Next", false),
-                word("", false),
-                word("line", false),
-            ]),
-        ]);
-        assert_eq!(text.0, "Hello, 世界！\n\nNext line");
+        text.accept(vec![Event::Commit(vec![word("discard", false)])], false);
+        text.accept(
+            vec![
+                Event::Replace(vec![
+                    word("Hello", false),
+                    word(",", true),
+                    word("世界", false),
+                    word("！", true),
+                    word("\n\n", true),
+                ]),
+                Event::Commit(vec![
+                    word("Next", false),
+                    word("", false),
+                    word("line", false),
+                ]),
+            ],
+            false,
+        );
+        assert_eq!(text.final_text, "Hello, 世界！\n\nNext line");
+    }
+
+    #[test]
+    fn caption_guesses_are_opt_in_replaceable_and_never_final() {
+        let mut text = Transcript::default();
+        text.accept(vec![Event::Commit(vec![word("Hello", false)])], true);
+        let guess = Event::Partial {
+            open: vec![word(",", true)],
+            tail: vec![word("guessed", false)],
+        };
+        assert!(!text.accept(vec![guess.clone()], false));
+        assert_eq!(text.preview("Earlier."), "Earlier. Hello");
+        assert!(text.accept(vec![guess], true));
+        assert_eq!(text.preview("Earlier."), "Earlier. Hello, guessed");
+        assert_eq!(text.final_text, "Hello");
+        text.accept(
+            vec![Event::Partial {
+                open: vec![],
+                tail: vec![word("revised", false)],
+            }],
+            true,
+        );
+        assert_eq!(text.preview(""), "Hello revised");
+        text.accept(vec![Event::Replace(vec![word("Hello!", false)])], false);
+        assert_eq!(text.preview(""), "Hello!");
+        assert_eq!(text.final_text, "Hello!");
+    }
+
+    #[test]
+    fn caption_is_a_bounded_unicode_tail_without_truncating_final_text() {
+        let mut text = Transcript::default();
+        let long = "界".repeat(CAPTION_CHARS * 2);
+        text.accept(vec![Event::Commit(vec![word(&long, false)])], true);
+        text.accept(
+            vec![Event::Partial {
+                open: vec![word(&long, false)],
+                tail: vec![word("😀", true)],
+            }],
+            true,
+        );
+        let preview = text.preview("");
+        assert_eq!(preview.chars().count(), CAPTION_CHARS);
+        assert!(preview.starts_with('…') && preview.ends_with('😀'));
+        assert_eq!(text.final_text, long);
+        assert!(text.guess.chars().count() <= CAPTION_CHARS + 1);
+    }
+
+    #[test]
+    fn queue_overload_preserves_only_the_already_queued_prefix() {
+        let (send, receive) = mpsc::sync_channel(2);
+        let frame = |sample| Frame::from_pcm("en".into(), &[sample]).0;
+        assert_eq!(enqueue(&send, frame(1)), Queue::Accepted);
+        assert_eq!(enqueue(&send, frame(2)), Queue::Accepted);
+        assert_eq!(enqueue(&send, frame(3)), Queue::Overload);
+        drop(send);
+        let samples: Vec<_> = receive.into_iter().map(|frame| frame.pcm[0]).collect();
+        assert_eq!(samples, [1, 2]);
     }
 
     #[test]
     fn empty_and_cancelled_input_need_no_models() {
         let abort = AtomicBool::new(false);
         let load = |_: &str| panic!("unexpected model load");
-        assert_eq!(decode(|| None, &abort, load).unwrap(), "");
+        assert_eq!(decode(|| None, &abort, load, None).unwrap(), "");
         abort.store(true, Ordering::Release);
         let (frame, _) = Frame::from_pcm("no-such-language".into(), &[1, -1]);
         let mut pending = Some(frame);
-        assert_eq!(decode(|| pending.take(), &abort, load).unwrap(), "");
+        assert_eq!(decode(|| pending.take(), &abort, load, None).unwrap(), "");
     }
 
     fn fixture() -> Option<Vec<u8>> {
@@ -569,6 +782,7 @@ mod tests {
             || frames.next(),
             &AtomicBool::new(false),
             crate::models::load,
+            None,
         )
         .expect("decode fixture");
         println!("TINYFLOW_PCM transcript: {text}");
@@ -576,12 +790,32 @@ mod tests {
     }
 
     #[test]
+    fn offline_english_captions_do_not_change_the_final_result() {
+        let Some(pcm) = fixture() else { return };
+        let decode_fixture = |caption| {
+            let mut frames = english_frames(&pcm);
+            decode(
+                || frames.next(),
+                &AtomicBool::new(false),
+                crate::models::load,
+                caption,
+            )
+            .expect("decode fixture")
+        };
+        let inspect = |revision, text: String| {
+            assert_eq!(revision, 0);
+            assert!(text.chars().count() <= CAPTION_CHARS);
+        };
+        assert_eq!(decode_fixture(None), decode_fixture(Some(&inspect)));
+    }
+
+    #[test]
     fn offline_language_switch_keeps_segments_in_order() {
         let Some(pcm) = fixture() else { return };
         let abort = AtomicBool::new(false);
         let mut english = english_frames(&pcm);
-        let expected =
-            decode(|| english.next(), &abort, crate::models::load).expect("decode English fixture");
+        let expected = decode(|| english.next(), &abort, crate::models::load, None)
+            .expect("decode English fixture");
         assert!(!expected.is_empty(), "no speech recognized in fixture");
 
         let (silence, _) = Frame::from_pcm("uk".into(), &[0; FRAME]);
@@ -597,6 +831,7 @@ mod tests {
                 // The bundled English pack also recognizes Ukrainian.
                 crate::models::load("en")
             },
+            None,
         )
         .expect("decode English → Ukrainian → English");
         assert_eq!(*loaded.borrow(), ["en", "uk", "en"]);

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! TinyFlow's UI lives on the owner's Win32 message thread.
+use crate::session::RecordingLimit;
 use std::{
     cell::{Cell, RefCell},
     ffi::c_void,
@@ -39,9 +40,12 @@ const CENTER_STYLE: u32 =
 const CENTER_EX: u32 = WS_EX_APPWINDOW | WS_EX_CONTROLPARENT;
 const OVERLAY_EX: u32 = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
 const WIDTH: i32 = 416;
-const HEIGHT: i32 = 462;
+const HEIGHT: i32 = 555;
 const PILL_W: i32 = 238;
 const PILL_H: i32 = 52;
+const PANEL_W: i32 = 392;
+const CAPTION_H: i32 = 74;
+const RECOVERY_H: i32 = 96;
 
 const BG: u32 = rgb(16, 17, 16);
 const CARD: u32 = rgb(36, 37, 34);
@@ -59,7 +63,9 @@ const REMOVE: usize = 2;
 const PICKER: usize = 3;
 const ADD: usize = 4;
 const AUTO: usize = 5;
-const QUIT: usize = 6;
+const CAPTIONS: usize = 6;
+const LIMIT: usize = 7;
+const QUIT: usize = 8;
 
 #[derive(Clone, Default)]
 struct Model {
@@ -70,12 +76,14 @@ struct Model {
     shortcut: String,
     status: String,
     busy: bool,
+    live_captions: bool,
+    limit: RecordingLimit,
 }
 
 struct Center {
     owner: HWND,
     dpi: Cell<u32>,
-    children: Cell<[HWND; 7]>,
+    children: Cell<[HWND; 9]>,
     font: Cell<HFONT>,
     bg: HBRUSH,
     model: RefCell<Model>,
@@ -93,6 +101,8 @@ struct Overlay {
     phase: Cell<f32>,
     hover: Cell<usize>,
     pressed: Cell<usize>,
+    caption: RefCell<String>,
+    recovery: Cell<Option<&'static str>>,
 }
 
 pub struct Ui {
@@ -122,7 +132,7 @@ impl Ui {
                 center: Box::new(Center {
                     owner,
                     dpi: Cell::new(96),
-                    children: Cell::new([null_mut(); 7]),
+                    children: Cell::new([null_mut(); 9]),
                     font: Cell::new(null_mut()),
                     bg: CreateSolidBrush(CARD),
                     model: RefCell::new(Model::default()),
@@ -139,6 +149,8 @@ impl Ui {
                     phase: Cell::new(0.0),
                     hover: Cell::new(0),
                     pressed: Cell::new(0),
+                    caption: RefCell::new(String::new()),
+                    recovery: Cell::new(None),
                 }),
                 window: null_mut(),
                 pill: null_mut(),
@@ -203,6 +215,8 @@ impl Ui {
         shortcut: &str,
         status: &str,
         downloading: bool,
+        live_captions: bool,
+        limit: RecordingLimit,
     ) {
         let (rebuild, previous_picker) = {
             let old = self.center.model.borrow();
@@ -227,6 +241,8 @@ impl Ui {
             shortcut.clone_into(&mut model.shortcut);
             status.clone_into(&mut model.status);
             model.busy = downloading;
+            model.live_captions = live_captions;
+            model.limit = limit;
         }
         if !self.window.is_null() {
             unsafe { self.center.sync(self.window, rebuild, picker.as_deref()) };
@@ -271,16 +287,7 @@ impl Ui {
                     0,
                     SWP_NOSIZE | SWP_NOACTIVATE,
                 );
-                let dpi = dpi(self.pill);
-                self.overlay.dpi.set(dpi);
-                position(
-                    self.pill,
-                    px(PILL_W, dpi),
-                    px(PILL_H, dpi),
-                    &work,
-                    Some(px(28, dpi)),
-                );
-                pill_region(self.pill);
+                self.overlay.place(self.pill, &work);
                 ShowWindow(self.pill, SW_SHOWNOACTIVATE);
                 SetTimer(self.pill, 1, 50, None);
             }
@@ -293,7 +300,43 @@ impl Ui {
         self.overlay.level.set(level.min(100) as f32 / 100.0);
     }
 
+    pub fn caption(&mut self, caption: String) {
+        if self.pill.is_null() || self.overlay.recovery.get().is_some() {
+            return;
+        }
+        let height_changed = self.overlay.caption.borrow().is_empty() != caption.is_empty();
+        *self.overlay.caption.borrow_mut() = caption;
+        unsafe {
+            if height_changed {
+                self.overlay.place(
+                    self.pill,
+                    &work_area(MonitorFromWindow(self.pill, MONITOR_DEFAULTTONEAREST)),
+                );
+            }
+            InvalidateRect(self.pill, null(), 0);
+        }
+    }
+
+    pub fn offer_recovery(&mut self, message: &'static str) {
+        self.overlay.caption.borrow_mut().clear();
+        self.overlay.recovery.set(Some(message));
+        self.overlay.hover.set(0);
+        self.overlay.pressed.set(0);
+        if !self.pill.is_null() {
+            unsafe {
+                KillTimer(self.pill, 1);
+                self.overlay.place(
+                    self.pill,
+                    &work_area(MonitorFromWindow(self.pill, MONITOR_DEFAULTTONEAREST)),
+                );
+                InvalidateRect(self.pill, null(), 0);
+            }
+        }
+    }
+
     pub fn hide_recording(&mut self) {
+        self.overlay.caption.borrow_mut().clear();
+        self.overlay.recovery.set(None);
         self.overlay.level.set(0.0);
         self.overlay.phase.set(0.0);
         self.overlay.hover.set(0);
@@ -342,6 +385,12 @@ impl Center {
             ),
             (w!("BUTTON"), w!("Add / download"), button),
             (w!("BUTTON"), w!("Start automatically"), button),
+            (w!("BUTTON"), w!("Live captions"), button),
+            (
+                w!("COMBOBOX"),
+                w!("Recording limit"),
+                tab | CBS_DROPDOWNLIST as u32 | WS_VSCROLL,
+            ),
             (w!("BUTTON"), w!("Quit TinyFlow"), button),
         ];
         let instance = GetModuleHandleW(null());
@@ -362,6 +411,14 @@ impl Center {
                 null(),
             )
         }));
+        for (_, label) in RecordingLimit::OPTIONS {
+            SendMessageW(
+                self.children.get()[LIMIT],
+                CB_ADDSTRING,
+                0,
+                wide(label).as_ptr() as isize,
+            );
+        }
         self.layout(hwnd, dpi(hwnd));
     }
 
@@ -375,7 +432,9 @@ impl Center {
             (36, 282, 207, 230),
             (251, 280, 129, 32),
             (319, 342, 61, 28),
-            (288, 415, 104, 31),
+            (319, 421, 61, 28),
+            (235, 455, 145, 130),
+            (288, 508, 104, 31),
         ]) {
             if !child.is_null() {
                 SendMessageW(child, WM_SETFONT, self.font.get() as usize, 0);
@@ -438,7 +497,10 @@ impl Center {
             let has_choices = !self.choices.borrow().is_empty();
             EnableWindow(c[PICKER], has_choices as BOOL);
         }
-        let auto = self.model.borrow().auto;
+        let (auto, captions, limit) = {
+            let model = self.model.borrow();
+            (model.auto, model.live_captions, model.limit)
+        };
         SetWindowTextW(
             c[AUTO],
             if auto {
@@ -447,6 +509,20 @@ impl Center {
                 w!("Start automatically: Off")
             },
         );
+        SetWindowTextW(
+            c[CAPTIONS],
+            if captions {
+                w!("Live captions: On")
+            } else {
+                w!("Live captions: Off")
+            },
+        );
+        if let Some(row) = RecordingLimit::OPTIONS
+            .iter()
+            .position(|&(value, _)| value == limit)
+        {
+            SendMessageW(c[LIMIT], CB_SETCURSEL, row, 0);
+        }
         self.buttons();
         InvalidateRect(hwnd, null(), 0);
     }
@@ -503,6 +579,15 @@ impl Center {
                 }
             }
             (AUTO, BN_CLICKED) => send(self.owner, 6, 0),
+            (CAPTIONS, BN_CLICKED) => {
+                send(self.owner, 9, (!self.model.borrow().live_captions) as usize)
+            }
+            (LIMIT, CBN_SELCHANGE) => {
+                let row = SendMessageW(self.children.get()[LIMIT], CB_GETCURSEL, 0, 0);
+                if row >= 0 {
+                    send(self.owner, 10, row as usize);
+                }
+            }
             (QUIT, BN_CLICKED) => send(self.owner, 7, 0),
             _ => {}
         }
@@ -597,6 +682,23 @@ impl Center {
                 WHITE,
                 SINGLE | DT_CENTER,
             );
+            box_fill(dc, r(24, 415, 368, 82), px(15, dpi), CARD);
+            text(
+                dc,
+                "Live captions",
+                r(36, 424, 250, 22),
+                strong,
+                WHITE,
+                SINGLE,
+            );
+            text(
+                dc,
+                "Recording limit",
+                r(36, 455, 185, 24),
+                regular,
+                MUTED,
+                SINGLE,
+            );
             let status = if status.is_empty() {
                 if busy {
                     "Downloading…"
@@ -609,7 +711,7 @@ impl Center {
             text(
                 dc,
                 status,
-                r(24, 416, 254, 37),
+                r(24, 509, 254, 37),
                 regular,
                 MUTED,
                 DT_WORDBREAK | DT_END_ELLIPSIS,
@@ -624,7 +726,11 @@ impl Center {
         let id = (item.CtlID as usize).wrapping_sub(100);
         let disabled = IsWindowEnabled(item.hwndItem) == 0;
         let pressed = item.itemState & 1 != 0;
-        let on = id == AUTO && self.model.borrow().auto;
+        let on = match id {
+            AUTO => self.model.borrow().auto,
+            CAPTIONS => self.model.borrow().live_captions,
+            _ => false,
+        };
         let accent = (id == ADD || on) && !disabled;
         let parent_color = if id == QUIT { BG } else { CARD };
         box_fill(item.hDC, item.rcItem, 0, parent_color);
@@ -644,8 +750,8 @@ impl Center {
             SELECT => "Select",
             REMOVE => "Remove",
             ADD => "Add / download",
-            AUTO if on => "On",
-            AUTO => "Off",
+            AUTO | CAPTIONS if on => "On",
+            AUTO | CAPTIONS => "Off",
             QUIT => "Quit TinyFlow",
             _ => "",
         };
@@ -672,6 +778,30 @@ impl Center {
 }
 
 impl Overlay {
+    fn caption_visible(&self) -> bool {
+        !self.caption.borrow().is_empty() && self.recovery.get().is_none()
+    }
+
+    unsafe fn place(&self, hwnd: HWND, work: &RECT) {
+        let dpi = dpi(hwnd);
+        self.dpi.set(dpi);
+        let (width, height) = if self.recovery.get().is_some() {
+            (PANEL_W, RECOVERY_H)
+        } else if self.caption_visible() {
+            (PANEL_W, CAPTION_H + PILL_H)
+        } else {
+            (PILL_W, PILL_H)
+        };
+        position(
+            hwnd,
+            px(width, dpi),
+            px(height, dpi),
+            work,
+            Some(px(28, dpi)),
+        );
+        pill_region(hwnd, dpi);
+    }
+
     fn action(&self, action: usize) -> usize {
         match action {
             2 => 2,
@@ -682,9 +812,24 @@ impl Overlay {
     }
 
     fn hit(&self, lparam: LPARAM) -> usize {
-        let x = lparam as i16 as i32;
-        let y = (lparam >> 16) as i16 as i32;
+        let mut x = lparam as i16 as i32;
+        let mut y = (lparam >> 16) as i16 as i32;
         let dpi = self.dpi.get();
+        if self.recovery.get().is_some() {
+            if (px(49, dpi)..px(84, dpi)).contains(&y) {
+                if (px(12, dpi)..px(192, dpi)).contains(&x) {
+                    return 2;
+                }
+                if (px(200, dpi)..px(380, dpi)).contains(&x) {
+                    return 11;
+                }
+            }
+            return 0;
+        }
+        if self.caption_visible() {
+            x -= px((PANEL_W - PILL_W) / 2, dpi);
+            y -= px(CAPTION_H, dpi);
+        }
         if y < px(6, dpi) || y >= px(46, dpi) {
             return 0;
         }
@@ -699,12 +844,81 @@ impl Overlay {
     unsafe fn paint(&self, hwnd: HWND) {
         let dpi = self.dpi.get();
         let code = self.code.borrow().clone();
+        let caption = self.caption.borrow();
+        let recovery = self.recovery.get();
         let processing = self.processing.get();
         let active = |id| self.hover.get() == id;
-        let r = |x, y, w, h| scaled(x, y, w, h, dpi);
+        let panel_rect = |x, y, w, h| scaled(x, y, w, h, dpi);
+        let (left, top) = if caption.is_empty() {
+            (0, 0)
+        } else {
+            ((PANEL_W - PILL_W) / 2, CAPTION_H)
+        };
+        let r = |x, y, w, h| panel_rect(x + left, y + top, w, h);
         paint(hwnd, |dc, bounds| {
             box_fill(dc, bounds, 0, BORDER);
-            box_fill(dc, r(1, 1, 236, 50), px(50, dpi), PILL);
+            if let Some(message) = recovery {
+                box_fill(
+                    dc,
+                    panel_rect(1, 1, PANEL_W - 2, RECOVERY_H - 2),
+                    px(16, dpi),
+                    PILL,
+                );
+                let face = font(dpi, 15, 650);
+                text(
+                    dc,
+                    message,
+                    panel_rect(12, 8, 368, 36),
+                    face,
+                    WHITE,
+                    SINGLE | DT_CENTER,
+                );
+                for (x, id, label) in [(12, 2, "Discard"), (200, 11, "Keep transcript")] {
+                    let button = panel_rect(x, 49, 180, 35);
+                    let color = if id == 11 {
+                        if active(id) {
+                            rgb(231, 255, 174)
+                        } else {
+                            LIME
+                        }
+                    } else if active(id) {
+                        BORDER
+                    } else {
+                        BUTTON
+                    };
+                    box_fill(dc, button, px(8, dpi), color);
+                    text(
+                        dc,
+                        label,
+                        button,
+                        face,
+                        if id == 11 { PILL } else { WHITE },
+                        SINGLE | DT_CENTER,
+                    );
+                }
+                DeleteObject(face);
+                return;
+            }
+            if caption.is_empty() {
+                box_fill(dc, r(1, 1, 236, 50), px(50, dpi), PILL);
+            } else {
+                box_fill(
+                    dc,
+                    panel_rect(1, 1, PANEL_W - 2, CAPTION_H + PILL_H - 2),
+                    px(16, dpi),
+                    PILL,
+                );
+                let face = font(dpi, 16, 550);
+                text(
+                    dc,
+                    &caption,
+                    panel_rect(14, 9, PANEL_W - 28, CAPTION_H - 11),
+                    face,
+                    WHITE,
+                    DT_WORDBREAK | DT_END_ELLIPSIS | DT_NOPREFIX,
+                );
+                DeleteObject(face);
+            }
             if active(2) {
                 box_fill(dc, r(6, 6, 40, 40), px(40, dpi), BUTTON);
             }
@@ -729,11 +943,12 @@ impl Overlay {
                 SINGLE | DT_CENTER,
             );
             DeleteObject(face);
-            stroke(dc, &[(21, 21), (31, 31)], dpi, MUTED);
-            stroke(dc, &[(31, 21), (21, 31)], dpi, MUTED);
+            let point = |x, y| (x + left, y + top);
+            stroke(dc, &[point(21, 21), point(31, 31)], dpi, MUTED);
+            stroke(dc, &[point(31, 21), point(21, 31)], dpi, MUTED);
             stroke(
                 dc,
-                &[(202, 26), (208, 31), (218, 21)],
+                &[point(202, 26), point(208, 31), point(218, 21)],
                 dpi,
                 if processing { DIM } else { PILL },
             );
@@ -846,7 +1061,7 @@ unsafe extern "system" fn overlay_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARA
             WM_DPICHANGED => {
                 state.dpi.set((w & 0xffff) as u32);
                 suggested(hwnd, l);
-                pill_region(hwnd);
+                pill_region(hwnd, state.dpi.get());
                 return 0;
             }
             WM_CLOSE => return 0,
@@ -936,6 +1151,10 @@ unsafe fn active_work_area() -> RECT {
     } else {
         MonitorFromWindow(foreground, MONITOR_DEFAULTTONEAREST)
     };
+    work_area(monitor)
+}
+
+unsafe fn work_area(monitor: HMONITOR) -> RECT {
     let mut info: MONITORINFO = zeroed();
     info.cbSize = size_of::<MONITORINFO>() as u32;
     if GetMonitorInfoW(monitor, &mut info) != 0 {
@@ -985,11 +1204,16 @@ unsafe fn suggested(hwnd: HWND, l: LPARAM) {
     );
 }
 
-unsafe fn pill_region(hwnd: HWND) {
+unsafe fn pill_region(hwnd: HWND, dpi: u32) {
     let mut r = rect(0, 0, 0, 0);
     GetClientRect(hwnd, &mut r);
     if r.right > 0 && r.bottom > 0 {
-        let region = CreateRoundRectRgn(0, 0, r.right + 1, r.bottom + 1, r.bottom, r.bottom);
+        let radius = if r.bottom > px(PILL_H, dpi) {
+            px(18, dpi)
+        } else {
+            r.bottom
+        };
+        let region = CreateRoundRectRgn(0, 0, r.right + 1, r.bottom + 1, radius, radius);
         if !region.is_null() && SetWindowRgn(hwnd, region, 1) == 0 {
             DeleteObject(region);
         }

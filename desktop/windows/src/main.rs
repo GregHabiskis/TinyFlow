@@ -3,16 +3,21 @@
 mod audio;
 mod desktop;
 mod models;
+mod session;
 mod ui;
 
 use audio::Command;
 use desktop::wide;
+use session::{End, RecordingLimit};
 use std::{
     fs,
     mem::{size_of, zeroed},
     path::PathBuf,
     ptr::null_mut,
-    sync::mpsc::{self, Sender},
+    sync::{
+        mpsc::{self, Sender},
+        Arc, Mutex,
+    },
     thread,
 };
 use windows_sys::{
@@ -34,10 +39,15 @@ fn data_dir() -> PathBuf {
 
 enum Event {
     Level(u32),
-    Done(Result<String, String>),
+    Caption(CaptionSlot),
+    Stopping,
+    Done(Result<Option<(End, String)>, String>),
     Progress(u32),
     Installed(String, Result<(), String>),
 }
+
+type CaptionSlot = Arc<Mutex<Option<(usize, String)>>>;
+
 #[derive(Clone)]
 struct Events(usize, Sender<Event>);
 impl Events {
@@ -64,6 +74,10 @@ struct App {
     processing: bool,
     cancelled: bool,
     target: Option<desktop::Target>,
+    live_captions: bool,
+    recording_limit: RecordingLimit,
+    revision: usize,
+    pending: Option<String>,
 }
 
 impl App {
@@ -117,6 +131,10 @@ impl App {
             processing: false,
             cancelled: false,
             target: None,
+            live_captions: prefs["liveCaptions"].as_bool().unwrap_or(false),
+            recording_limit: RecordingLimit::from_minutes(prefs["recordingLimitMinutes"].as_u64()),
+            revision: 0,
+            pending: None,
         };
         app.refresh();
         app
@@ -130,27 +148,31 @@ impl App {
             self.shortcut,
             &self.status,
             self.downloading,
+            self.live_captions,
+            self.recording_limit,
         );
     }
     fn save(&mut self) {
         let dir = data_dir();
-        let bytes =
-            serde_json::json!({"languages":self.selected,"current":self.current}).to_string();
+        let bytes = serde_json::json!({
+            "languages": self.selected,
+            "current": self.current,
+            "liveCaptions": self.live_captions,
+            "recordingLimitMinutes": self.recording_limit.minutes(),
+        })
+        .to_string();
         if fs::create_dir_all(&dir)
             .and_then(|_| fs::write(dir.join("settings.tmp"), bytes))
             .and_then(|_| fs::rename(dir.join("settings.tmp"), dir.join("settings.json")))
             .is_err()
         {
-            self.status = "Could not save language preferences.".into();
+            self.status = "Could not save preferences.".into();
         }
         self.refresh();
     }
     fn pill(&mut self) {
-        self.ui.record(
-            &self.current[..2].to_ascii_uppercase(),
-            self.selected.len() > 1,
-            self.processing,
-        );
+        self.ui
+            .record(&self.current, self.selected.len() > 1, self.processing);
     }
     fn select(&mut self, code: String) {
         if self.processing {
@@ -163,18 +185,21 @@ impl App {
         if self.current != code {
             self.current = code;
             if let Some(tx) = &self.recorder {
-                let _ = tx.send(Command::Switch(self.current.clone()));
+                self.revision += 1;
+                let _ = tx.send(Command::Switch(self.current.clone(), self.revision));
+                self.ui.caption(String::new());
                 self.pill();
             }
         }
         self.save();
     }
     fn toggle(&mut self) {
-        if self.processing {
+        if self.processing || self.pending.is_some() {
             return;
         }
         if let Some(tx) = &self.recorder {
             self.processing = true;
+            self.ui.caption(String::new());
             let _ = tx.send(Command::Finish);
             self.pill();
             return;
@@ -187,13 +212,30 @@ impl App {
         }
         self.target = desktop::target();
         self.cancelled = false;
+        self.revision = 0;
         let (tx, rx) = mpsc::channel();
         self.recorder = Some(tx);
         let code = self.current.clone();
         let events = self.events.clone();
+        let captions = self.live_captions;
+        let limit = self.recording_limit;
         thread::spawn(move || {
             let updates = events.clone();
-            let result = audio::run(code, rx, move |v| updates.send(Event::Level(v)));
+            let slot = CaptionSlot::default();
+            let publish = |revision, text| {
+                let notify = slot.lock().unwrap().replace((revision, text)).is_none();
+                if notify {
+                    events.send(Event::Caption(slot.clone()));
+                }
+            };
+            let result = audio::run(
+                code,
+                rx,
+                limit,
+                move |v| updates.send(Event::Level(v)),
+                captions.then_some(&publish as &dyn Fn(usize, String)),
+                || events.send(Event::Stopping),
+            );
             events.send(Event::Done(result));
         });
         self.pill();
@@ -205,6 +247,52 @@ impl App {
             let _ = tx.send(Command::Cancel);
             self.ui.hide_recording();
         }
+        if self.pending.take().is_some() {
+            self.target = None;
+            self.ui.hide_recording();
+        }
+    }
+    fn deliver(&mut self, text: &str) {
+        if !desktop::type_text(self.target.take(), text) {
+            desktop::recover(self.hwnd, text);
+        }
+    }
+    fn tray_menu(&mut self) {
+        let choice = unsafe {
+            let menu = CreatePopupMenu();
+            if menu.is_null() {
+                return;
+            }
+            AppendMenuW(menu, MF_STRING, 8, w!("Control Center"));
+            if self.pending.is_some() {
+                AppendMenuW(menu, MF_STRING, 11, w!("Keep transcript"));
+                AppendMenuW(menu, MF_STRING, 2, w!("Discard transcript"));
+            } else {
+                AppendMenuW(menu, MF_STRING, 1, w!("Start / finish dictation"));
+            }
+            AppendMenuW(menu, MF_STRING, 7, w!("Quit TinyFlow"));
+            let mut p = zeroed();
+            GetCursorPos(&mut p);
+            SetForegroundWindow(self.hwnd);
+            let choice = TrackPopupMenu(
+                menu,
+                TPM_RETURNCMD | TPM_RIGHTBUTTON,
+                p.x,
+                p.y,
+                0,
+                self.hwnd,
+                null_mut(),
+            );
+            DestroyMenu(menu);
+            PostMessageW(self.hwnd, WM_NULL, 0, 0);
+            // The native menu has a nested message loop. Rewake the outer
+            // loop in case it dispatched a notification without draining it.
+            if choice != 7 {
+                PostMessageW(self.hwnd, WAKE, 0, 0);
+            }
+            choice
+        };
+        self.action(choice as usize, 0);
     }
     fn action(&mut self, action: usize, index: usize) {
         match action {
@@ -259,6 +347,23 @@ impl App {
                 self.refresh();
                 self.ui.show()
             }
+            9 => {
+                self.live_captions = index != 0;
+                self.save();
+            }
+            10 => {
+                if let Some(&(limit, _)) = RecordingLimit::OPTIONS.get(index) {
+                    self.recording_limit = limit;
+                    self.save();
+                }
+            }
+            11 => {
+                if let Some(text) = self.pending.take() {
+                    self.ui.hide_recording();
+                    self.deliver(&text);
+                }
+            }
+            12 => self.tray_menu(),
             _ => {}
         }
     }
@@ -267,6 +372,21 @@ impl App {
             Event::Level(v) => {
                 if !self.processing && self.recorder.is_some() {
                     self.ui.level(v)
+                }
+            }
+            Event::Caption(slot) => {
+                let caption = slot.lock().unwrap().take();
+                if let Some((revision, text)) = caption {
+                    if self.recorder.is_some() && !self.processing && revision == self.revision {
+                        self.ui.caption(text);
+                    }
+                }
+            }
+            Event::Stopping => {
+                if self.recorder.is_some() && !self.cancelled {
+                    self.processing = true;
+                    self.ui.caption(String::new());
+                    self.pill();
                 }
             }
             Event::Progress(p) => {
@@ -293,26 +413,42 @@ impl App {
             }
             Event::Done(result) => {
                 self.recorder = None;
-                let confirmed = self.processing && !self.cancelled;
                 self.processing = false;
-                self.ui.hide_recording();
                 if self.cancelled {
+                    self.target = None;
                     return;
                 }
                 match result {
-                    Ok(text) if confirmed => {
-                        let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
-                        if !line.is_empty() && !desktop::type_text(self.target, &line) {
-                            desktop::recover(self.hwnd, &line)
+                    Ok(Some((end, text))) => {
+                        let clean: String = text
+                            .chars()
+                            .filter(|c| !c.is_control() || c.is_whitespace())
+                            .collect();
+                        let line = clean.split_whitespace().collect::<Vec<_>>().join(" ");
+                        if let Some(message) = end.recovery_message() {
+                            if !line.is_empty() {
+                                self.pending = Some(line);
+                                self.ui.offer_recovery(message);
+                                return;
+                            }
+                            self.status = format!("{message}. No text recognized.");
+                            self.refresh();
+                        } else if !line.is_empty() {
+                            self.ui.hide_recording();
+                            self.deliver(&line);
+                            return;
                         }
                     }
                     Err(err) => {
+                        self.ui.hide_recording();
                         self.status = err;
                         self.refresh();
                         self.ui.show()
                     }
                     _ => {}
                 }
+                self.target = None;
+                self.ui.hide_recording();
             }
         }
     }
@@ -325,27 +461,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: usize, lp: isize) -> is
         WM_POWERBROADCAST if wp == PBT_APMSUSPEND as usize => 2,
         WM_CLOSE => 7,
         TRAY if lp as u32 == WM_LBUTTONUP => 8,
-        TRAY if lp as u32 == WM_RBUTTONUP => {
-            let menu = CreatePopupMenu();
-            AppendMenuW(menu, MF_STRING, 8, w!("Control Center"));
-            AppendMenuW(menu, MF_STRING, 1, w!("Start / finish dictation"));
-            AppendMenuW(menu, MF_STRING, 7, w!("Quit TinyFlow"));
-            let mut p = zeroed();
-            GetCursorPos(&mut p);
-            SetForegroundWindow(hwnd);
-            let choice = TrackPopupMenu(
-                menu,
-                TPM_RETURNCMD | TPM_RIGHTBUTTON,
-                p.x,
-                p.y,
-                0,
-                hwnd,
-                null_mut(),
-            );
-            DestroyMenu(menu);
-            PostMessageW(hwnd, WM_NULL, 0, 0);
-            choice as usize
-        }
+        TRAY if lp as u32 == WM_RBUTTONUP => 12,
         _ => return DefWindowProcW(hwnd, msg, wp, lp),
     };
     PostMessageW(hwnd, ACTION, action, 0);

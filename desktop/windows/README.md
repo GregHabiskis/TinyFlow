@@ -1,5 +1,7 @@
 # TinyFlow for Windows
 
+Version **0.14.0 (Build 14)**.
+
 Offline dictation for Windows 10 (version 1607 or later) and Windows 11,
 x64. This port uses Rust, native Windows controls and TinyASR. **One file
 installs the app and the English speech model: `TinyFlow-Setup.exe`.**
@@ -19,6 +21,23 @@ required for English.
    the cross to discard. Closing the Control Center leaves the tray running.
 4. Add another language in the Control Center. Click the two-letter code
    during recording to change languages without discarding earlier speech.
+
+### Live captions and recording limits
+
+- **Live captions** are off by default. Turn them on in the Control Center
+  to see a short, rolling preview above the recording controls without
+  moving keyboard focus. The preview can change as TinyASR recognizes more
+  speech. It disappears when you stop or cancel; only the finalized
+  transcript can be inserted.
+- **Recording limit** defaults to **5 minutes**. Choose **15 minutes**,
+  **30 minutes**, or **Unlimited** in the Control Center. Settings are
+  remembered and take effect on the next recording.
+- At the limit, TinyFlow stops the microphone and finishes processing
+  queued audio. Select **Keep transcript** to use the result or **Discard**
+  to drop it. If recognition cannot keep up, TinyFlow stops and offers the
+  available partial transcript the same way. Neither case inserts anything
+  automatically. If the original target is no longer safe, keeping the
+  result offers an explicit copy instead.
 
 Windows must allow microphone access for desktop apps. TinyFlow uses the
 default input device. If neither shortcut is available, the tray menu can
@@ -59,6 +78,14 @@ After building, set `WINEPREFIX` to a disposable Wine prefix and run
 Rust's bundled LLD to avoid a Windows thread-local storage startup fault
 seen with GNU ld 2.40. Wine tests do not replace testing a real Windows
 microphone and the target apps you dictate into.
+
+On Windows, verify that the defaults survive a fresh setup and that changed
+settings survive a restart. With a target field focused, test captions,
+language switching, normal finish and cancel without the overlay taking
+focus. Test reaching the default limit: the microphone must stop, the
+caption must clear, and the field must stay unchanged until you explicitly
+keep the result. Repeat with Discard, then try keeping after changing focus
+to confirm that text isn't typed into the new target.
 
 For the Linux port's measured memory use and test conditions see the
 [Linux performance results](../linux/README.md#10-mib-at-idle-including-swap).

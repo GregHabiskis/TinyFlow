@@ -21,7 +21,7 @@ interface DictationController {
     fun dictate(level: (Float) -> Unit, result: (String) -> Unit, error: (String) -> Unit)
     fun dictateRecoverable(
         level: (Float) -> Unit, result: (String) -> Unit, error: (String) -> Unit,
-        overloaded: () -> Unit
+        partial: ((String, Int) -> Unit)?, overloaded: () -> Unit
     ) = dictate(level, result, error)
     fun finish()
     fun cancel()
@@ -58,7 +58,7 @@ internal object DictationHost {
 internal class Capture(
     @Volatile var language: Language,
     private val gate: DictationGate,
-    frameCapacity: Int = 200
+    frameCapacity: Int = 250 // Ten seconds of 40 ms TinyASR frames.
 ) {
     private val frames = ArrayBlockingQueue<AudioFrame>(frameCapacity + 1)
     @Volatile var stopRequested = false
@@ -158,7 +158,7 @@ internal class DictationEngine(
             check(audio.recordingState == AudioRecord.RECORDSTATE_RECORDING)
             while (!stream.stopRequested) {
                 val language = stream.language
-                val frame = ShortArray(RATE / 20)
+                val frame = ShortArray(RATE / 25)
                 val n = audio.read(frame, 0, frame.size)
                 if (stream.cancelled || (n <= 0 && stream.stopRequested)) break
                 check(n > 0)
@@ -193,18 +193,18 @@ internal class DictationEngine(
     }
 
     override fun dictate(level: (Float) -> Unit, result: (String) -> Unit, error: (String) -> Unit) {
-        startDictation(level, result, error, null)
+        startDictation(level, result, error, null, null)
     }
 
     /** Notification is not confirmation; hosts must require explicit recovery before insertion. */
     override fun dictateRecoverable(
         level: (Float) -> Unit, result: (String) -> Unit, error: (String) -> Unit,
-        overloaded: () -> Unit
-    ) = startDictation(level, result, error, overloaded)
+        partial: ((String, Int) -> Unit)?, overloaded: () -> Unit
+    ) = startDictation(level, result, error, partial, overloaded)
 
     private fun startDictation(
         level: (Float) -> Unit, result: (String) -> Unit, error: (String) -> Unit,
-        overloaded: (() -> Unit)?
+        partial: ((String, Int) -> Unit)?, overloaded: (() -> Unit)?
     ) {
         if (closed) return error("Microphone is unavailable.")
         if (active != null) return error("TinyFlow is already dictating.")
@@ -217,6 +217,14 @@ internal class DictationEngine(
         inference.execute {
             if (stream.cancelled) return@execute
             try {
+                val preview: ((String, Int) -> Unit)? = partial?.let { show ->
+                    { words, committed ->
+                        main.post {
+                            if (active === request && !stream.stopRequested) show(words, committed)
+                        }
+                        Unit
+                    }
+                }
                 val text = transcribeSegments(stream::take, { stream.cancelled }) { language, next ->
                     if (decoderLanguage != language) {
                         clearDecoder()
@@ -225,7 +233,7 @@ internal class DictationEngine(
                         decoder = it
                         decoderLanguage = language
                     }
-                    engine.transcribe(next) { stream.cancelled }
+                    engine.transcribe(next, { stream.cancelled }, preview)
                 }
                 main.post { complete(request, text, stream.failure) }
             } catch (_: Exception) {

@@ -62,7 +62,8 @@ internal class ShortcutBubble(
         bubble.listening(true)
         sounds.play(Cue.START)
         session.begin()
-        engine.dictateRecoverable(bubble::level, session::onResult, { cancel() }, session::onOverload)
+        engine.dictateRecoverable(bubble::level, session::onResult, { cancel() },
+            bubble.captionListener(), session::onOverload)
     }
 
     private fun deliver(text: String) {

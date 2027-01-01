@@ -256,7 +256,7 @@ class BubbleService : AccessibilityService() {
                 partialText = text
                 bubble?.recovery("Keep partial text?", "Insert partial transcript")
             } else insert(text)
-        }, ::cancelDictation) {
+        }, ::cancelDictation, bubble?.captionListener()) {
             main.removeCallbacks(timeout)
             timedOut = false
             processing = true

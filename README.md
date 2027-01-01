@@ -149,6 +149,8 @@ If you previously installed the **Smaller** build (`org.tinyflow`), you will nee
 
 Select each language you want to use with **Change**. The two-letter switch becomes available when at least two selected languages are installed. Downloading a shared model does not automatically add its other languages.
 
+Turn on **Appearance → Live captions** in either build to preview speech above the recording controls. Dimmed words are guesses and can change. Captions are off by default and disappear when you stop or cancel.
+
 **Recording limit:** Keyboard mic and Quick Settings recordings default to **5 minutes** and can be set to **5 minutes**, **15 minutes**, **30 minutes**, or **Unlimited** under **Recording limit** on Main. Switching languages does not reset the timer. When a limit is reached, microphone capture stops and TinyFlow finishes processing the audio already captured, then displays **Recording limit reached** so you can confirm or discard the transcript. Nothing is automatically inserted or copied.
 
 If the phone cannot keep up, recording stops and **Keep partial text?** lets you accept or discard the portion it decoded. If the keyboard reports that insertion failed, **Copy instead?** offers to copy that text. Nothing is copied by that prompt until you confirm.

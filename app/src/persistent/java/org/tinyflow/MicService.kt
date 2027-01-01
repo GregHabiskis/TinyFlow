@@ -71,8 +71,8 @@ class MicService : Service(), DictationController {
     override fun dictate(level: (Float) -> Unit, result: (String) -> Unit, error: (String) -> Unit) =
         engine.dictate(level, result, error)
     override fun dictateRecoverable(level: (Float) -> Unit, result: (String) -> Unit,
-        error: (String) -> Unit, overloaded: () -> Unit) =
-        engine.dictateRecoverable(level, result, error, overloaded)
+        error: (String) -> Unit, partial: ((String, Int) -> Unit)?, overloaded: () -> Unit) =
+        engine.dictateRecoverable(level, result, error, partial, overloaded)
     override fun finish() = engine.finish()
     override fun cancel() = engine.cancel()
 

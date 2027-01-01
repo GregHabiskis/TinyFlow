@@ -121,6 +121,7 @@ private fun Home(
     val context = LocalContext.current
     val placement = remember(context) { FloatingBubble.preferences(context) }
     var snap by remember { mutableStateOf(placement.getBoolean(FloatingBubble.SNAP, true)) }
+    var captions by remember { mutableStateOf(placement.getBoolean(FloatingBubble.CAPTIONS, false)) }
     val feedback = remember(context) { InteractionSounds.preferences(context) }
     var sounds by remember { mutableStateOf(feedback.getBoolean(InteractionSounds.KEY, true)) }
     val recordingPrefs = remember(context) { RecordingLimit.preferences(context) }
@@ -188,6 +189,12 @@ private fun Home(
                                 }
                                 HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = colors.background)
                             }
+                            PreferenceSwitch("Live captions", "Show words on screen while you speak", captions) {
+                                tick()
+                                captions = it
+                                placement.edit { putBoolean(FloatingBubble.CAPTIONS, captions) }
+                            }
+                            HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = colors.background)
                             PreferenceSwitch("Dictation sounds", "Start, cancel and finish", sounds) {
                                 tick()
                                 sounds = it

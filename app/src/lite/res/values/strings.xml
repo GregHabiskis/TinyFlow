@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">TinyFlow Lite</string>
+    <string name="voice_input_method">TinyFlow Lite Voice Input</string>
+    <string name="tile_label">TinyFlow Lite</string>
+</resources>

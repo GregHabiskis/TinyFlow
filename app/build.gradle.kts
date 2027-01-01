@@ -13,13 +13,29 @@ android {
         applicationId = "org.tinyflow"
         minSdk = 33
         targetSdk = 36
-        versionCode = 13
-        versionName = "0.13.0"
+        versionCode = 14
+        versionName = "0.14.0"
+        buildConfigField("boolean", "LITE_BUILD", "false")
         ndk { abiFilters += "arm64-v8a" }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    buildFeatures { compose = true }
+    buildTypes {
+        create("lite") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+            applicationIdSuffix = ".lite"
+            buildConfigField("boolean", "LITE_BUILD", "true")
+        }
+    }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+    for (variant in listOf("debug", "release")) {
+        sourceSets[variant].kotlin.srcDir("src/persistent/java")
+        sourceSets[variant].manifest.srcFile("src/persistent/AndroidManifest.xml")
+    }
     sourceSets["main"].jniLibs.directories.add("build/generated/tinyasr")
     sourceSets["androidTest"].assets.directories.add("build/test-audio")
     compileOptions {

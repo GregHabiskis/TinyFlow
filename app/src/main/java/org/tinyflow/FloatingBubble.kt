@@ -8,6 +8,13 @@ import android.graphics.*
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
+import android.text.Layout
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.StaticLayout
+import android.text.TextUtils
+import android.text.style.ForegroundColorSpan
+import android.util.Log
 import android.view.*
 import android.view.WindowManager.LayoutParams
 import android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
@@ -17,7 +24,15 @@ import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ImageView
+import android.widget.TextView
 import androidx.core.content.edit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -29,6 +44,8 @@ internal class FloatingBubble(
     private val prime: () -> Unit = {},
     private val discardPrime: () -> Unit = {},
     private val snooze: () -> Unit = {},
+    private val hostToken: android.os.IBinder? = null,
+    private val switchLanguage: () -> Language? = { null },
     private val cancel: () -> Unit
 ) {
     companion object {
@@ -39,12 +56,14 @@ internal class FloatingBubble(
         const val DEFAULT_GAP = 18
         const val MAX_GAP = 64
         const val SNAP = "snapToSide"
+        const val CAPTIONS = "liveCaptions"
         fun preferences(context: Context) = context.getSharedPreferences("dock", Context.MODE_PRIVATE)
     }
 
     private val wm = context.getSystemService(WindowManager::class.java)
     private val prefs = preferences(context)
     private val preferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if ((key == CAPTIONS || key == null) && !prefs.getBoolean(CAPTIONS, false)) stopCaptions()
         if (attached && !gesture.dragging) when (key) {
             SIDE_GAP -> {
                 updateHorizontalBounds()
@@ -55,17 +74,19 @@ internal class FloatingBubble(
             BubbleStyle.CONTROLS, BubbleStyle.CONTROL_ALPHA -> if (!gesture.holding) applyStyle()
         }
     }
-    private var position = BubblePosition(
+    private fun savedPosition() = BubblePosition(
         prefs.getFloat("screenX", if (prefs.getBoolean("right", true)) .97f else .03f),
         prefs.getFloat("screenY", .52f)
     )
+    private var position = savedPosition()
     private val density = context.resources.displayMetrics.density
     private fun dp(n: Int) = (n * density).roundToInt()
     private val size = dp(52)
     private var diameter = size
     private val gap = dp(6)
     private val meterWidth = dp(98)
-    private val wide = size * 2 + meterWidth + gap * 2
+    private val holdWidth = size * 2 + meterWidth + gap * 2
+    private val wide = holdWidth + size + gap
     private var ink = Color.WHITE
     private fun capsule(fill: Int) = GradientDrawable().apply {
         cornerRadius = size.toFloat()
@@ -74,18 +95,65 @@ internal class FloatingBubble(
     private val safeArea = Rect()
     private val screen = Rect()
     private val params = LayoutParams(
-        size, size, LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+        size, size, if (hostToken == null) LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+            else LayoutParams.TYPE_APPLICATION_PANEL,
         LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCH_MODAL or
             LayoutParams.FLAG_LAYOUT_IN_SCREEN or
             LayoutParams.FLAG_HARDWARE_ACCELERATED,
         PixelFormat.TRANSLUCENT
     ).apply {
         gravity = Gravity.TOP or Gravity.getAbsoluteGravity(Gravity.START, View.LAYOUT_DIRECTION_LTR)
+        if (hostToken != null) token = hostToken
         fitInsetsTypes = 0
         softInputMode = SOFT_INPUT_ADJUST_NOTHING
         if (android.os.Build.VERSION.SDK_INT >= 34) setCanPlayMoveAnimation(false)
         windowAnimations = 0
         title = "TinyFlow"
+    }
+    private val caption = TextView(context).apply {
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        maxLines = 2
+        ellipsize = TextUtils.TruncateAt.END
+        includeFontPadding = false
+        textSize = 13f
+        gravity = Gravity.CENTER_VERTICAL
+        visibility = View.GONE
+        setPadding(dp(14), dp(8), dp(14), dp(8))
+    }
+    private val captionParams = LayoutParams(
+        wide, LayoutParams.WRAP_CONTENT, params.type,
+        LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            LayoutParams.FLAG_NOT_TOUCHABLE or LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            LayoutParams.FLAG_HARDWARE_ACCELERATED,
+        PixelFormat.TRANSLUCENT
+    ).apply {
+        gravity = params.gravity
+        token = hostToken
+        fitInsetsTypes = 0
+        softInputMode = SOFT_INPUT_ADJUST_NOTHING
+        windowAnimations = 0
+        title = "TinyFlow caption"
+    }
+    private var captionAttached = false
+    private var captionsEnabled = false
+    private var captionValue = ""
+    private var captionCommitted = 0
+    private val captionGap = dp(6)
+    private fun addOverlay(view: View, params: LayoutParams): Boolean =
+        runCatching { wm.addView(view, params) }.onFailure {
+            Log.w("TinyFlow", "add overlay failed", it)
+        }.isSuccess
+
+    private fun updateOverlay(view: View, params: LayoutParams) {
+        runCatching { wm.updateViewLayout(view, params) }.onFailure {
+            Log.w("TinyFlow", "update overlay failed", it)
+        }
+    }
+
+    private fun removeOverlay(view: View) {
+        runCatching { wm.removeViewImmediate(view) }.onFailure {
+            Log.w("TinyFlow", "remove overlay failed", it)
+        }
     }
     private var attached = false
     private var visible = false
@@ -97,6 +165,8 @@ internal class FloatingBubble(
     private var originX = 0
     private var originY = 0
     private val main = Handler(Looper.getMainLooper())
+    private var modelScope: CoroutineScope? = null
+    private var activeLanguage = Models.selected(context)
     private val hold = Runnable {
         if (visible && !active && gesture.startHold()) idle.performClick()
     }
@@ -129,6 +199,28 @@ internal class FloatingBubble(
     private val idle = button("Start dictation", R.drawable.ic_bubble, start)
     private val discard = button("Cancel dictation", R.drawable.ic_cancel, cancel)
     private val confirm = button("Finish and insert dictation", R.drawable.ic_done, finish)
+    private val language = TextView(context).apply {
+        gravity = Gravity.CENTER
+        textSize = 14f
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        isSoundEffectsEnabled = false
+        setOnClickListener {
+            BubbleStyle.tick(this, prefs)
+            switchLanguage()?.let { showLanguage(it) }
+        }
+    }
+    private fun showLanguage(selected: Language) {
+        activeLanguage = selected
+        language.text = selected.shortCode
+        val available = Models.canCycle(context, selected)
+        language.isEnabled = available
+        language.alpha = if (available) 1f else .6f
+        val reason = if (Models.download.value?.let { it.error == null } == true)
+            "Language switching unavailable while downloading"
+        else "Select another offline language on Main to enable switching"
+        language.contentDescription = "Language: ${selected.label}. " +
+            if (available) "Switch language" else reason
+    }
     private var locking = false
     private var swipe = 0f
     private val meter = object : View(context) {
@@ -195,10 +287,20 @@ internal class FloatingBubble(
         }, dp(22), dp(22))
         visibility = View.GONE
     }
+    private val recoveryMessage = TextView(context).apply {
+        gravity = Gravity.CENTER
+        textSize = 14f
+        maxLines = 2
+        setPadding(dp(8), 0, dp(8), 0)
+        visibility = View.GONE
+        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+    }
     private val controls = LinearLayout(context).apply {
         gravity = Gravity.CENTER_VERTICAL
         addView(discard, size, size)
+        addView(language, LinearLayout.LayoutParams(size, size).apply { leftMargin = gap })
         addView(meter)
+        addView(recoveryMessage, LinearLayout.LayoutParams(wide - size * 2 - gap * 2, size).apply { leftMargin = gap })
         addView(confirm, LinearLayout.LayoutParams(size, size).apply { leftMargin = gap })
         addView(finishing, LinearLayout.LayoutParams(wide - size - gap, size).apply { leftMargin = gap })
         visibility = View.INVISIBLE
@@ -220,21 +322,184 @@ internal class FloatingBubble(
         meter.postInvalidateOnAnimation()
     }
 
+    fun captionListener(): ((String, Int) -> Unit)? = if (captionsEnabled) ::updateCaption else null
+
+    /** Committed words use normal ink and in-progress guesses are dimmed. */
+    private fun updateCaption(text: String, committed: Int) {
+        if (!captionsEnabled || !active || !visible || !attached) return
+        if (text.isEmpty()) return clearCaption()
+        if (text == captionValue && committed == captionCommitted) return
+        captionValue = text
+        captionCommitted = committed
+        renderCaption()
+        showCaption()
+    }
+
+    private fun captionMaxWidth(): Int =
+        if (safeArea.width() >= dp(520)) dp(320).coerceAtMost(screen.width().coerceAtLeast(wide))
+        else wide
+
+    private fun renderCaption() {
+        val source = captionValue
+        if (source.isEmpty()) return
+        val width = (captionMaxWidth() - dp(28)).coerceAtLeast(1)
+        var start = 0
+        if (source.length > 320) {
+            start = source.length - 320
+            val space = source.indexOf(' ', start)
+            if (space in start until minOf(source.length, start + 32)) start = space + 1
+        }
+        while (start < source.length && source[start].isWhitespace()) start++
+        var base = start
+        var ellipsis = if (start > 0) "…" else ""
+        var display = ellipsis + source.substring(start)
+        fun layoutOf(text: CharSequence) = StaticLayout.Builder
+            .obtain(text, 0, text.length, caption.paint, width)
+            .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+            .setIncludePad(false)
+            .setLineSpacing(0f, 1f)
+            .build()
+        var layout = layoutOf(display)
+        var guard = 0
+        while (layout.lineCount > 2 && guard++ < 3) {
+            val lineStart = layout.getLineStart(layout.lineCount - 2)
+            val from = (base + lineStart - ellipsis.length).coerceIn(base, source.length)
+            base = from
+            ellipsis = "…"
+            display = ellipsis + source.substring(base)
+            layout = layoutOf(display)
+        }
+        val span = SpannableStringBuilder(display)
+        val split = (ellipsis.length + captionCommitted - base).coerceIn(0, display.length)
+        caption.setTextColor(ink)
+        if (split < display.length) {
+            val accent = Color.argb(150, Color.red(ink), Color.green(ink), Color.blue(ink))
+            span.setSpan(ForegroundColorSpan(accent), split, display.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        caption.text = span
+    }
+
+    private fun captionStyle() {
+        val control = prefs.getInt(BubbleStyle.CONTROLS, Color.BLACK)
+        caption.background = GradientDrawable().apply {
+            cornerRadius = dp(16).toFloat()
+            setColor(BubbleStyle.fill(control, BubbleStyle.opacity(prefs, true)))
+        }
+    }
+
+    private fun showCaption() {
+        if (!attached || !visible || !active || captionValue.isEmpty()) {
+            clearCaption()
+            return
+        }
+        val maxWidth = captionMaxWidth()
+        // Bypass View.mMeasureCache: captionParams uses fixed pixel dimensions once attached,
+        // so TextView.setText() skips requestLayout() when text grows from 1 line to 2 lines.
+        caption.forceLayout()
+        caption.measure(
+            View.MeasureSpec.makeMeasureSpec(maxWidth, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        val height = caption.measuredHeight.coerceAtLeast(dp(36))
+        val centered = params.x + (params.width - maxWidth) / 2
+        val x = centered.coerceIn(screen.left, (screen.right - maxWidth).coerceAtLeast(screen.left))
+        val above = params.y - captionGap - height
+        val y = if (above >= safeArea.top) above
+            else (params.y + params.height + captionGap).coerceAtMost((screen.bottom - height).coerceAtLeast(safeArea.top))
+        if (captionAttached) {
+            val changed = captionParams.width != maxWidth || captionParams.height != height ||
+                captionParams.x != x || captionParams.y != y
+            captionParams.width = maxWidth
+            captionParams.height = height
+            captionParams.x = x
+            captionParams.y = y
+            if (changed) updateOverlay(caption, captionParams)
+        } else {
+            captionParams.width = maxWidth
+            captionParams.height = height
+            captionParams.x = x
+            captionParams.y = y
+            if (!addOverlay(caption, captionParams)) return
+            captionAttached = true
+        }
+        if (caption.visibility != View.VISIBLE) caption.visibility = View.VISIBLE
+    }
+
+    private fun positionCaption() {
+        if (!captionAttached) return
+        val width = captionParams.width
+        val centered = params.x + (params.width - width) / 2
+        val x = centered.coerceIn(screen.left, (screen.right - width).coerceAtLeast(screen.left))
+        val above = params.y - captionGap - captionParams.height
+        val y = if (above >= safeArea.top) above
+            else (params.y + params.height + captionGap).coerceAtMost((screen.bottom - captionParams.height).coerceAtLeast(safeArea.top))
+        if (x == captionParams.x && y == captionParams.y) return
+        captionParams.x = x
+        captionParams.y = y
+        updateOverlay(caption, captionParams)
+    }
+
+    private fun stopCaptions() {
+        captionsEnabled = false
+        clearCaption()
+    }
+
+    private fun clearCaption() {
+        captionValue = ""
+        captionCommitted = 0
+        caption.text = ""
+        if (!captionAttached) return
+        caption.visibility = View.GONE
+        removeOverlay(caption)
+        captionAttached = false
+    }
+
     fun processing() {
         if (!active) return
+        stopCaptions()
+        row.keepScreenOn = false
         resetTouch()
         controls.layoutDirection = View.LAYOUT_DIRECTION_LTR
         discard.visibility = View.VISIBLE
+        language.visibility = View.GONE
         meter.visibility = View.GONE
         confirm.visibility = View.GONE
+        recoveryMessage.visibility = View.GONE
         finishing.visibility = View.VISIBLE
+    }
+
+    fun recovery(message: String, confirmLabel: String) {
+        if (!active) return
+        row.keepScreenOn = false
+        resetTouch()
+        controls.layoutDirection = View.LAYOUT_DIRECTION_LTR
+        discard.visibility = View.VISIBLE
+        language.visibility = View.GONE
+        meter.visibility = View.GONE
+        finishing.visibility = View.GONE
+        recoveryMessage.text = message
+        recoveryMessage.visibility = View.VISIBLE
+        confirm.contentDescription = confirmLabel
+        confirm.visibility = View.VISIBLE
+        if (params.width != wide) {
+            params.width = wide
+            updateHorizontalBounds()
+            place()
+        }
     }
 
     fun listening(value: Boolean) {
         if (value == active) return
         active = value
-        if (!active) resetTouch()
+        // A sleeping display would dismiss the shortcut host and lose the recording.
+        row.keepScreenOn = active && hostToken != null
+        if (!active) {
+            stopCaptions()
+            resetTouch()
+        }
         if (active) {
+            captionsEnabled = prefs.getBoolean(CAPTIONS, false)
+            confirm.contentDescription = "Finish and insert dictation"
+            recoveryMessage.visibility = View.GONE
             layoutRecording()
             meter.samples.fill(0f)
             meter.displayed.fill(0f)
@@ -248,11 +513,18 @@ internal class FloatingBubble(
 
     private fun layoutRecording() {
         val held = gesture.holding
+        if (!held) showLanguage(Models.selected(context))
         meter.layoutParams = LinearLayout.LayoutParams(
             if (held) LayoutParams.MATCH_PARENT else meterWidth, size
         ).apply { leftMargin = if (held) 0 else gap }
         discard.visibility = if (held) View.GONE else View.VISIBLE
+        language.visibility = if (held) View.GONE else View.VISIBLE
         confirm.visibility = if (held) View.GONE else View.VISIBLE
+        if (active && params.width != (if (held) holdWidth else wide)) {
+            params.width = if (held) holdWidth else wide
+            updateHorizontalBounds()
+            place()
+        }
     }
 
     private fun applyStyle() {
@@ -263,7 +535,9 @@ internal class FloatingBubble(
         idle.layoutParams = FrameLayout.LayoutParams(diameter, diameter, Gravity.CENTER)
         idle.scaleType = ImageView.ScaleType.FIT_CENTER
         idle.setPaddingRelative(diameter / 4, diameter / 4, diameter / 4, diameter / 4)
-        params.width = if (active) wide else diameter
+        params.width = if (active) {
+            if (gesture.holding) holdWidth else wide
+        } else diameter
         params.height = if (active) size else diameter
         updateHorizontalBounds()
         val surface = prefs.getInt(BubbleStyle.BUBBLE, Color.BLACK)
@@ -276,12 +550,18 @@ internal class FloatingBubble(
             ink = BubbleStyle.ink(control)
             discard.setColorFilter(ink)
             confirm.setColorFilter(ink)
+            language.setTextColor(ink)
+            recoveryMessage.setTextColor(ink)
+            recoveryMessage.background = capsule(glass)
+            language.background = capsule(glass)
             confirm.background = capsule(glass)
             (finishing.getChildAt(0) as ProgressBar).indeterminateTintList =
                 android.content.res.ColorStateList.valueOf(ink)
             discard.background = capsule(glass)
             meter.background = capsule(glass)
             finishing.background = capsule(glass)
+            captionStyle()
+            if (captionValue.isNotEmpty()) renderCaption()
         }
         (row.background as GradientDrawable).apply {
             cornerRadius = diameter * .28f
@@ -301,6 +581,13 @@ internal class FloatingBubble(
         wm.addView(row, params)
         attached = true
         prefs.registerOnSharedPreferenceChangeListener(preferenceListener)
+        modelScope = CoroutineScope(Dispatchers.Main.immediate + Job()).also { scope ->
+            scope.launch {
+                combine(Models.current, Models.download, Models.invalidation) { _, _, _ -> Unit }.collect {
+                    if (active && language.visibility == View.VISIBLE) showLanguage(activeLanguage)
+                }
+            }
+        }
     }
 
     private fun measureScreen() {
@@ -328,6 +615,10 @@ internal class FloatingBubble(
             applyStyle()
         }
         if (visible && (manuallyPlaced || active || gesture.dragging)) return
+        if (!visible && !gesture.dragging) {
+            position = savedPosition()
+            place()
+        }
         val metrics = wm.currentWindowMetrics
         val inset = metrics.windowInsets.getInsets(WindowInsets.Type.ime()).bottom
         val insetTop = if (inset > 0) metrics.bounds.height() - inset else Int.MAX_VALUE
@@ -363,6 +654,7 @@ internal class FloatingBubble(
         row.scaleX = 1f
         row.scaleY = 1f
         row.visibility = View.GONE
+        clearCaption()
         resetTouch()
         if (slideAnimator != null) place()
     }
@@ -374,6 +666,9 @@ internal class FloatingBubble(
 
     fun detach() {
         hide()
+        stopCaptions()
+        modelScope?.cancel()
+        modelScope = null
         prefs.unregisterOnSharedPreferenceChangeListener(preferenceListener)
         if (attached) wm.removeViewImmediate(row)
         attached = false
@@ -387,7 +682,10 @@ internal class FloatingBubble(
         params.y = screen.top + position.top(screen.height(), params.height)
         if (!slide || !visible || targetX == params.x || !ValueAnimator.areAnimatorsEnabled()) {
             params.x = targetX
-            if (attached) wm.updateViewLayout(row, params)
+            if (attached) {
+                wm.updateViewLayout(row, params)
+                positionCaption()
+            }
             return
         }
         slideAnimator = ValueAnimator.ofInt(params.x, targetX).apply {
@@ -398,6 +696,7 @@ internal class FloatingBubble(
                 if (left != params.x && attached) {
                     params.x = left
                     wm.updateViewLayout(row, params)
+                    positionCaption()
                 }
             }
             start()
@@ -434,7 +733,7 @@ internal class FloatingBubble(
     private fun clearTarget() {
         if (!revealed) return
         dismissTarget()
-        if (active) params.width = wide
+        if (active) params.width = if (gesture.holding) holdWidth else wide
         place()
     }
 
@@ -584,6 +883,7 @@ internal class FloatingBubble(
             params.x = left
             params.y = top
             wm.updateViewLayout(row, params)
+            positionCaption()
         }
     }
 

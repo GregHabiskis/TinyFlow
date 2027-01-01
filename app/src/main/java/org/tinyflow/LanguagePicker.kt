@@ -20,6 +20,7 @@ private val popular = listOf(Language.EN, Language.HI, Language.BN, Language.ES,
 @Composable
 internal fun LanguagePicker(selected: Language, dismiss: () -> Unit, choose: (Language) -> Unit) {
     val context = LocalContext.current
+    val revision by Models.invalidation.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
     val matches = remember(query) { Language.entries.filter { it.matches(query) } }
     val list = rememberLazyListState()
@@ -46,13 +47,13 @@ internal fun LanguagePicker(selected: Language, dismiss: () -> Unit, choose: (La
                             Heading("Popular")
                         }
                         items(popular, key = { "popular-" + it.code }) { choice ->
-                            Choice(choice, selected, remember(choice) { Models.pack(context, choice).ready }, choose)
+                            Choice(choice, selected, remember(choice, revision) { Models.pack(context, choice).ready }, choose)
                         }
                     }
                     item { Heading(if (query.isBlank()) "All languages · ${matches.size}" else "Results · ${matches.size}") }
                     if (matches.isEmpty()) item { Text("No matches. Try a different name or language code.") }
                     items(matches, key = { it.code }) { choice ->
-                        Choice(choice, selected, remember(choice) { Models.pack(context, choice).ready }, choose)
+                        Choice(choice, selected, remember(choice, revision) { Models.pack(context, choice).ready }, choose)
                     }
                 }
             }

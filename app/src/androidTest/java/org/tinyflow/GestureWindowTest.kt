@@ -24,12 +24,21 @@ class GestureWindowTest {
     private val target = Rect()
 
     private var cross: View? = null
-    private fun create(height: Float = .5f) {
+    private var caption: android.widget.TextView? = null
+    private fun create(height: Float = .5f, host: android.os.IBinder? = null) {
         val app = inst.targetContext
         val wm = object : WindowManager by app.getSystemService(WindowManager::class.java) {
             override fun getCurrentWindowMetrics() = WindowMetrics(Rect(0, 0, 1440, 3100), WindowInsets.CONSUMED)
             override fun addView(view: View, params: ViewGroup.LayoutParams) {
                 assertEquals(0, (params as WindowManager.LayoutParams).flags and WindowManager.LayoutParams.FLAG_SECURE)
+                if (params.title == "TinyFlow caption") {
+                    assertSame(host, params.token)
+                    assertEquals(if (host == null) WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+                        else WindowManager.LayoutParams.TYPE_APPLICATION_PANEL, params.type)
+                    assertTrue(params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE != 0)
+                    caption = view as android.widget.TextView
+                    return
+                }
                 if (params.title != "TinyFlow") {
                     assertNull(cross)
                     val layout = params
@@ -41,6 +50,7 @@ class GestureWindowTest {
                 updateViewLayout(view, params)
             }
             override fun updateViewLayout(view: View, params: ViewGroup.LayoutParams) {
+                if (view === caption) return
                 x = (params as WindowManager.LayoutParams).x
                 y = params.y
                 val exact = View.MeasureSpec.EXACTLY
@@ -48,7 +58,10 @@ class GestureWindowTest {
                     View.MeasureSpec.makeMeasureSpec(params.height, exact))
                 view.layout(0, 0, params.width, params.height)
             }
-            override fun removeViewImmediate(view: View) { if (view === cross) cross = null }
+            override fun removeViewImmediate(view: View) {
+                if (view === cross) cross = null
+                if (view === caption) caption = null
+            }
         }
         val fixture = object : ContextWrapper(app) {
             override fun getSystemService(name: String): Any? =
@@ -58,7 +71,7 @@ class GestureWindowTest {
         }
         FloatingBubble.preferences(fixture).edit()
             .clear().putFloat("screenX", 0f).putFloat("screenY", height).putBoolean(FloatingBubble.SNAP, true).apply()
-        bubble = FloatingBubble(fixture,
+        bubble = FloatingBubble(fixture, hostToken = host,
             snooze = { actions.add("sleep"); bubble.hide() },
             prime = { buffering = true },
             discardPrime = { buffering = false },
@@ -80,6 +93,52 @@ class GestureWindowTest {
         if (action == MotionEvent.ACTION_DOWN) downTime = now
         val event = MotionEvent.obtain(downTime, now, action, localX, root.height / 2f + dy, 0)
         try { root.dispatchTouchEvent(event) } finally { event.recycle() }
+    }
+
+    @Test fun captionsDefaultOffAndClearOnCancelOrOptOut() = inst.runOnMainSync {
+        create()
+        try {
+            bubble.listening(true)
+            assertNull(bubble.captionListener())
+            bubble.listening(false)
+            val prefs = FloatingBubble.preferences(root.context)
+            prefs.edit().putBoolean(FloatingBubble.CAPTIONS, true).apply()
+            for (optOut in listOf(false, true)) {
+                bubble.listening(true)
+                val preview = checkNotNull(bubble.captionListener())
+                preview("private words", 7)
+                val view = checkNotNull(caption)
+                assertEquals("private words", view.text.toString())
+                if (optOut) prefs.edit().putBoolean(FloatingBubble.CAPTIONS, false).apply()
+                else bubble.listening(false)
+                preview("late update", 0)
+                assertNull(caption)
+                assertTrue(view.text.isEmpty())
+                assertNull(bubble.captionListener())
+            }
+        } finally { bubble.detach() }
+    }
+
+    @Test fun shortcutCaptionsUseHostTokenAndClearOnStopOrDetach() = inst.runOnMainSync {
+        create(host = android.os.Binder())
+        try {
+            FloatingBubble.preferences(root.context).edit().putBoolean(FloatingBubble.CAPTIONS, true).apply()
+            bubble.listening(true)
+            val preview = checkNotNull(bubble.captionListener())
+            preview("preview", 0)
+            val first = checkNotNull(caption)
+            bubble.processing()
+            preview("late update", 0)
+            assertTrue(first.text.isEmpty())
+            assertNull(caption)
+            bubble.listening(false)
+            bubble.listening(true)
+            checkNotNull(bubble.captionListener())("again", 0)
+            val second = checkNotNull(caption)
+            bubble.detach()
+            assertNull(caption)
+            assertTrue(second.text.isEmpty())
+        } finally { bubble.detach() }
     }
 
     @Test fun holdAndTapAcrossWindowResizes() {
@@ -223,9 +282,56 @@ class GestureWindowTest {
                 touch(MotionEvent.ACTION_DOWN)
                 touch(MotionEvent.ACTION_UP)
                 val controls = (root as ViewGroup).getChildAt(0) as ViewGroup
-                for (i in 0..2) assertEquals(0xCCDDDDDD.toInt(), fill(controls.getChildAt(i)))
+                val visible = (0 until controls.childCount).map { controls.getChildAt(it) }
+                    .filter { it.visibility == View.VISIBLE }
+                assertEquals(4, visible.size)
+                visible.forEach { assertEquals(0xCCDDDDDD.toInt(), fill(it)) }
                 bubble.listening(false)
                 assertEquals(0x66123456, fill(root))
+            } finally { bubble.detach() }
+        }
+    }
+
+    @Test fun partialTranscriptNeedsAnExplicitDecision() {
+        inst.runOnMainSync {
+            create()
+            try {
+                for (accept in listOf(false, true)) {
+                    actions.clear()
+                    touch(MotionEvent.ACTION_DOWN)
+                    touch(MotionEvent.ACTION_UP)
+                    bubble.processing()
+                    bubble.recovery("Keep partial text?", "Insert partial transcript")
+                    assertEquals(listOf("start"), actions)
+                    val label = if (accept) "Insert partial transcript" else "Cancel dictation"
+                    val buttons = arrayListOf<View>()
+                    root.findViewsWithText(buttons, label, View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
+                    assertTrue(buttons.single().performClick())
+                    assertEquals(listOf("start", if (accept) "finish" else "cancel"), actions)
+                    bubble.listening(false)
+                }
+            } finally { bubble.detach() }
+        }
+    }
+
+    @Test fun reloadsSavedPositionOnShowButNotDuringDrag() {
+        inst.runOnMainSync {
+            create()
+            try {
+                val settings = FloatingBubble.preferences(root.context)
+                touch(MotionEvent.ACTION_DOWN)
+                touch(MotionEvent.ACTION_MOVE, 180f)
+                val dragX = x
+                val dragY = y
+                settings.edit().putFloat("screenX", 1f).putFloat("screenY", .8f).apply()
+                bubble.show()
+                assertEquals(dragX, x)
+                assertEquals(dragY, y)
+                touch(MotionEvent.ACTION_CANCEL)
+                bubble.hide()
+                bubble.show()
+                assertEquals(1440 - root.width - gap, x)
+                assertEquals(Math.round(.8f * (3100 - root.height)), y)
             } finally { bubble.detach() }
         }
     }

@@ -30,6 +30,10 @@ button.accent { background: #dafa87; color: #1a1b19; }
 button.accent:hover { background: #e5ffab; }
 button.flat { background: transparent; color: #bcbeb6; }
 button.flat:hover { background: #343630; color: #fff; }
+button.exit { background: #c8323e; color: #fff; min-height: 30px; padding: 0 13px; border-radius: 15px; font-size: 13px; }
+button.exit:hover { background: #da3945; }
+button.exit:active { background: #a82430; }
+button.exit.dismiss { min-width: 30px; padding: 0; font-size: 18px; }
 button.language-row { background: transparent; padding: 5px 8px; font-weight: normal; }
 button.language-row:hover { background: #343630; }
 .active-badge { background: #39452b; color: #dafa87; border-radius: 12px; padding: 3px 10px; font-size: 12px; font-weight: 700; }
@@ -192,7 +196,11 @@ class UI:
         names.pack_start(_label('TinyFlow', 'center-title'), False, False, 0)
         names.pack_start(_label('Offline dictation', 'muted'), False, False, 0)
         heading.pack_start(names, True, True, 0)
-        heading.pack_end(_button('×', self.window.hide, 'flat'), False, False, 0)
+        close = _button('×', self.window.hide, 'exit')
+        close.get_style_context().add_class('dismiss')
+        close.set_valign(Gtk.Align.CENTER)
+        close.get_accessible().set_name('Close')
+        heading.pack_end(close, False, False, 0)
         # Use the branded header instead of a second compositor/GTK title bar.
         heading.get_style_context().add_class('center-heading')
         self.window.set_titlebar(heading)
@@ -256,7 +264,9 @@ class UI:
         self.status.set_max_width_chars(32)
         self.status.set_width_chars(1)
         footer.pack_start(self.status, True, True, 0)
-        footer.pack_end(_button('Quit TinyFlow', self.on_quit, 'flat'), False, False, 0)
+        quit_button = _button('Quit TinyFlow', self.on_quit, 'exit')
+        quit_button.set_valign(Gtk.Align.CENTER)
+        footer.pack_end(quit_button, False, False, 0)
         root.pack_end(footer, False, False, 0)
 
     def _build_bubble(self):

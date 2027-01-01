@@ -2,6 +2,7 @@
 package org.tinyflow
 
 import android.Manifest
+import android.app.ActivityManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioFormat
@@ -9,19 +10,23 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
+import java.io.File
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.Executors
 import kotlin.math.sqrt
 
-interface DictationController {
+internal interface DictationController {
     fun prime() {}
     fun discardPrime() {}
     fun switchLanguage(): Boolean = false
+    fun activeLanguage(): Language? = null
     fun dictate(level: (Float) -> Unit, result: (String) -> Unit, error: (String) -> Unit)
     fun dictateRecoverable(
         level: (Float) -> Unit, result: (String) -> Unit, error: (String) -> Unit,
-        partial: ((String, Int) -> Unit)?, overloaded: () -> Unit
+        partial: ((String, Int) -> Unit)?, overloaded: () -> Unit,
+        onLanguage: ((Language) -> Unit)? = null
     ) = dictate(level, result, error)
     fun finish()
     fun cancel()
@@ -106,8 +111,10 @@ internal class DictationEngine(
     private val appContext = context.applicationContext
     private val capture = Executors.newSingleThreadExecutor()
     private val inference = Executors.newSingleThreadExecutor()
-    private var decoder: Decoder? = null
-    private var decoderLanguage: Language? = null
+    private val decoders = LinkedHashMap<String, Decoder>(4, 0.75f, true)
+    private var activeDecoderKey: String? = null
+    private var lid = 0L
+    private var lidFailed = false
     private val main = Handler(Looper.getMainLooper())
     // Host controls and callbacks are main-thread confined. Worker state belongs to Capture.
     private var closed = false
@@ -121,15 +128,125 @@ internal class DictationEngine(
         val level: (Float) -> Unit,
         val result: (String) -> Unit,
         val error: (String) -> Unit,
-        val overloaded: (() -> Unit)?
+        val overloaded: (() -> Unit)?,
+        val autoDetect: Boolean,
+        val autoCandidates: List<Language>
     ) {
         var overloadNotified = false
+        @Volatile var autoSwitchSeq = 0L
+        @Volatile var currentLanguage: Language = stream.language
+        @Volatile var requestedLanguage: Language? = null
     }
 
     private fun setListening(value: Boolean) {
         if (listening == value) return
         listening = value
         onListeningChanged(value)
+    }
+
+    private fun unloadLid() {
+        if (lid != 0L) {
+            runCatching { TinyAsr.lidUnload(lid) }
+            lid = 0L
+        }
+        lidFailed = false
+    }
+
+    private fun trimDecoders(maxSize: Int) {
+        val it = decoders.entries.iterator()
+        while (decoders.size > maxSize && it.hasNext()) {
+            val entry = it.next()
+            if (entry.key == activeDecoderKey) continue
+            it.remove()
+            runCatching { entry.value.close() }
+        }
+    }
+
+    private fun clearDecoders() {
+        val it = decoders.entries.iterator()
+        while (it.hasNext()) {
+            val entry = it.next()
+            it.remove()
+            runCatching { entry.value.close() }
+        }
+        activeDecoderKey = null
+    }
+
+    private fun maxCachedDecoders(): Int {
+        if (!Models.isAuto(appContext)) return 1
+        val info = ActivityManager.MemoryInfo()
+        appContext.getSystemService(ActivityManager::class.java)?.getMemoryInfo(info)
+        return if (info.totalMem >= DUAL_CACHE_MIN_RAM) 2 else 1
+    }
+
+    private fun decoderFor(language: Language): Pair<String, Decoder> {
+        val target = Models.pack(appContext, language)
+        val key = target.asr.path
+        val limit = maxCachedDecoders()
+        decoders[key]?.let { cached ->
+            trimDecoders(limit)
+            return key to cached
+        }
+        trimDecoders((limit - 1).coerceAtLeast(0))
+        val loaded = Decoder(target)
+        decoders[key] = loaded
+        return key to loaded
+    }
+
+    fun trimMemory() {
+        if (closed) return
+        inference.execute {
+            if (activeDecoderKey == null) {
+                clearDecoders()
+                unloadLid()
+            } else {
+                trimDecoders(1)
+            }
+        }
+    }
+
+    private fun detectLanguage(parts: List<ShortArray>, languages: List<Language>): Pair<Language?, Float> {
+        if (lidFailed) return null to 0f
+        if (lid == 0L) {
+            val lidFile = Models.lidFile(appContext)
+            val vadFile = File(Models.pack(appContext, languages.first()).root, Models.vad.name)
+            val loaded = runCatching {
+                Models.verifyLid(appContext)
+                TinyAsr.lidLoad(lidFile.path, vadFile.path)
+            }.onFailure { Log.w("TinyFlow", "lidLoad failed", it) }.getOrDefault(0L)
+            lid = loaded
+            if (lid == 0L) {
+                lidFailed = true
+                return null to 0f
+            }
+        }
+        var available = 0
+        for (part in parts) available += part.size
+        val count = minOf(available, LID_MAX_SAMPLES)
+        if (count <= 0) return null to 0f
+        val pcm = ShortArray(count)
+        var write = count
+        for (i in parts.indices.reversed()) {
+            if (write == 0) break
+            val part = parts[i]
+            if (part.isEmpty()) continue
+            val take = minOf(part.size, write)
+            part.copyInto(pcm, write - take, part.size - take, part.size)
+            write -= take
+        }
+        if (write != 0) return null to 0f
+        val candidates = languages.joinToString(",") { it.code }
+        val detected = runCatching { TinyAsr.lidDetect(lid, pcm, count, candidates) }
+            .onFailure { Log.w("TinyFlow", "lidDetect failed", it) }
+            .getOrDefault("")
+        val code = detected.substringBefore('|').trim()
+        val score = detected.substringAfter('|', "").toFloatOrNull() ?: 0f
+        val match = languages.firstOrNull { it.code.equals(code, ignoreCase = true) }
+            ?: languages.firstOrNull {
+                it.code.substringBefore('-').substringBefore('_')
+                    .equals(code.substringBefore('-').substringBefore('_'), ignoreCase = true)
+            }
+        return match to score
     }
 
     override fun prime() {
@@ -193,18 +310,20 @@ internal class DictationEngine(
     }
 
     override fun dictate(level: (Float) -> Unit, result: (String) -> Unit, error: (String) -> Unit) {
-        startDictation(level, result, error, null, null)
+        startDictation(level, result, error, null, null, null)
     }
 
     /** Notification is not confirmation; hosts must require explicit recovery before insertion. */
     override fun dictateRecoverable(
         level: (Float) -> Unit, result: (String) -> Unit, error: (String) -> Unit,
-        partial: ((String, Int) -> Unit)?, overloaded: () -> Unit
-    ) = startDictation(level, result, error, partial, overloaded)
+        partial: ((String, Int) -> Unit)?, overloaded: () -> Unit,
+        onLanguage: ((Language) -> Unit)?
+    ) = startDictation(level, result, error, partial, overloaded, onLanguage)
 
     private fun startDictation(
         level: (Float) -> Unit, result: (String) -> Unit, error: (String) -> Unit,
-        partial: ((String, Int) -> Unit)?, overloaded: (() -> Unit)?
+        partial: ((String, Int) -> Unit)?, overloaded: (() -> Unit)?,
+        onLanguage: ((Language) -> Unit)?
     ) {
         if (closed) return error("Microphone is unavailable.")
         if (active != null) return error("TinyFlow is already dictating.")
@@ -212,8 +331,22 @@ internal class DictationEngine(
         val stream = pending ?: return error("TinyFlow is already dictating.")
         pending = null
         main.removeCallbacks(expirePrime)
-        val request = Request(stream, level, result, error, overloaded)
+        val selected = Models.selected(appContext)
+        val auto = Models.isAuto(appContext)
+        val autoLanguages = if (auto) Models.autoLanguages(appContext) else emptyList()
+        val fixed = when {
+            autoLanguages.size == 1 -> autoLanguages.first()
+            auto -> selected.takeIf { Models.pack(appContext, it).ready && it in autoLanguages }
+                ?: autoLanguages.firstOrNull() ?: selected
+            else -> selected
+        }
+        val orderedAuto = (listOfNotNull(selected.takeIf { it in autoLanguages }) + autoLanguages)
+            .distinctBy { it.lidKey }
+        val detect = auto && orderedAuto.size > 1 && Models.lidReady(appContext)
+        stream.language = fixed
+        val request = Request(stream, level, result, error, overloaded, detect, orderedAuto)
         active = request
+        if (auto) onLanguage?.invoke(fixed)
         inference.execute {
             if (stream.cancelled) return@execute
             try {
@@ -225,15 +358,19 @@ internal class DictationEngine(
                         Unit
                     }
                 }
-                val text = transcribeSegments(stream::take, { stream.cancelled }) { language, next ->
-                    if (decoderLanguage != language) {
-                        clearDecoder()
+                val text = if (detect) {
+                    transcribeAuto(request, fixed, orderedAuto, preview, onLanguage)
+                } else {
+                    transcribeSegments(stream::take, { stream.cancelled }) { language, next ->
+                        request.currentLanguage = language
+                        val (key, engine) = decoderFor(language)
+                        activeDecoderKey = key
+                        try {
+                            engine.transcribe(next, { stream.cancelled }, preview, language)
+                        } finally {
+                            activeDecoderKey = null
+                        }
                     }
-                    val engine = decoder ?: Decoder(Models.pack(appContext, language)).also {
-                        decoder = it
-                        decoderLanguage = language
-                    }
-                    engine.transcribe(next, { stream.cancelled }, preview)
                 }
                 main.post { complete(request, text, stream.failure) }
             } catch (_: Exception) {
@@ -246,17 +383,118 @@ internal class DictationEngine(
         else if (stream.failure == null) setListening(true)
     }
 
-    private fun clearDecoder() {
-        val previous = decoder
-        decoder = null
-        decoderLanguage = null
-        previous?.close()
+    private fun transcribeAuto(
+        request: Request,
+        fixed: Language,
+        orderedAuto: List<Language>,
+        preview: ((String, Int) -> Unit)?,
+        onLanguage: ((Language) -> Unit)?
+    ): String {
+        val stream = request.stream
+        lidFailed = false
+        val buffered = ArrayList<ShortArray>()
+        var total = 0
+        var consumed = 0
+        var nextCheck = DETECT_FIRST
+        var chosen: Language? = null
+        var latestLang: Language? = null
+        var latestScore = -1f
+        var speechAt = -1
+        var lastCheckedConsumed = -1
+        var audioSinceCheck = false
+        var streamEnded = false
+        var handledSwitch = request.autoSwitchSeq
+
+        while (!stream.cancelled && request.autoSwitchSeq == handledSwitch) {
+            val frame = stream.take()
+            val chunk = frame.pcm
+            if (chunk == null) {
+                streamEnded = true
+                break
+            }
+            buffered.add(chunk)
+            total += chunk.size
+            consumed += chunk.size
+            if (!audioSinceCheck && chunk.isNotEmpty()) {
+                var power = 0.0
+                for (sample in chunk) power += sample.toDouble() * sample
+                if (sqrt(power / chunk.size) >= DETECT_AUDIO_RMS) audioSinceCheck = true
+            }
+            if (speechAt < 0) {
+                while (buffered.size > 1 && total > DETECT_MAX) {
+                    total -= buffered.removeAt(0).size
+                }
+            }
+            if (consumed >= nextCheck) {
+                if (audioSinceCheck || speechAt >= 0) {
+                    val (lang, score) = detectLanguage(buffered, orderedAuto)
+                    lastCheckedConsumed = consumed
+                    audioSinceCheck = false
+                    if (lidFailed) break
+                    if (lang != null) {
+                        latestLang = lang
+                        latestScore = score
+                        if (speechAt < 0) speechAt = consumed
+                    }
+                    if (latestLang != null && (latestScore >= DETECT_ACCEPT ||
+                            (speechAt >= 0 && consumed - speechAt >= DETECT_WAIT))) {
+                        chosen = latestLang
+                        break
+                    }
+                }
+                nextCheck = consumed + DETECT_STEP
+            }
+        }
+        if (stream.cancelled) return ""
+        if (request.autoSwitchSeq != handledSwitch) {
+            handledSwitch = request.autoSwitchSeq
+            chosen = request.requestedLanguage ?: fixed
+        } else if (chosen == null && !lidFailed && total > 0 && consumed != lastCheckedConsumed) {
+            val (lang, score) = detectLanguage(buffered, orderedAuto)
+            if (lang != null) {
+                latestLang = lang
+                latestScore = score
+            }
+        }
+        val initialLanguage = chosen ?: latestLang ?: fixed
+        return transcribeAutoSegments(
+            initialLanguage = initialLanguage,
+            candidates = orderedAuto,
+            initialBuffered = buffered,
+            initialEof = streamEnded,
+            take = stream::take,
+            cancelled = { stream.cancelled },
+            switchSeq = { request.autoSwitchSeq },
+            initialSwitchSeq = handledSwitch,
+            switchTarget = { request.requestedLanguage },
+            onLanguage = { lang ->
+                val target = request.requestedLanguage
+                if (target == null || target == lang) {
+                    request.currentLanguage = lang
+                    stream.language = lang
+                    main.post {
+                        if (active === request && !stream.stopRequested) {
+                            onLanguage?.invoke(lang)
+                        }
+                    }
+                }
+            },
+            onRewind = { preview?.invoke("", 0) }
+        ) { language, next, isCancelled ->
+            val (key, engine) = decoderFor(language)
+            activeDecoderKey = key
+            try {
+                engine.transcribe(next, isCancelled, preview, language)
+            } finally {
+                activeDecoderKey = null
+            }
+        }
     }
 
     private fun inferenceFailed(request: Request, message: String) {
         request.stream.stop()
         try {
-            clearDecoder()
+            clearDecoders()
         } finally {
             main.post { complete(request, "", request.stream.failure ?: message) }
         }
@@ -283,10 +521,26 @@ internal class DictationEngine(
         }
     }
 
+    override fun activeLanguage(): Language? = active?.currentLanguage
+
     override fun switchLanguage(): Boolean {
-        val stream = active?.stream ?: return false
+        val request = active ?: return false
+        val stream = request.stream
         if (stream.stopRequested) return false
+        if (request.autoDetect) {
+            if (request.autoCandidates.size < 2) return false
+            val base = request.requestedLanguage ?: request.currentLanguage
+            val idx = request.autoCandidates.indexOf(base).coerceAtLeast(0)
+            val next = request.autoCandidates[(idx + 1) % request.autoCandidates.size]
+            request.requestedLanguage = next
+            request.currentLanguage = next
+            stream.language = next
+            request.autoSwitchSeq++
+            onListeningChanged(true)
+            return true
+        }
         val next = Models.cycle(appContext, stream.language) ?: return false
+        request.currentLanguage = next
         stream.language = next
         onListeningChanged(true)
         return true
@@ -309,13 +563,24 @@ internal class DictationEngine(
         closed = true
         cancel()
         capture.shutdown()
-        inference.execute(::clearDecoder)
+        inference.execute {
+            clearDecoders()
+            unloadLid()
+        }
         inference.shutdown()
         main.removeCallbacksAndMessages(null)
     }
 
     companion object {
         private const val RATE = 16000
+        private const val DETECT_FIRST = 16000 * 3 / 2
+        private const val DETECT_STEP = 8000
+        private const val DETECT_MAX = 16000 * 5
+        private const val DETECT_ACCEPT = 0.5f
+        private const val DETECT_WAIT = 16000 * 4
+        private const val DETECT_AUDIO_RMS = 200.0
+        private const val LID_MAX_SAMPLES = 16000 * 30
+        private const val DUAL_CACHE_MIN_RAM = 6L * 1024 * 1024 * 1024
         private const val MIC_ERROR = "Microphone unavailable. Check access or close other recording apps."
         private const val OVERLOAD_ERROR = "Speech recognition fell behind. Try a shorter recording."
     }

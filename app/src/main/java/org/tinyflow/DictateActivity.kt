@@ -37,7 +37,7 @@ class TileDictateActivity : ComponentActivity() {
             override fun handleOnBackPressed() = cancelAndFinish()
         })
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED ||
-            !Models.pack(this).ready) {
+            !Models.isReady(this)) {
             startActivity(Intent(this, MainActivity::class.java))
             finish()
         }

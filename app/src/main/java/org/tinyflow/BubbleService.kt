@@ -126,7 +126,10 @@ class BubbleService : AccessibilityService() {
         if (bubble != null) return
         sounds = InteractionSounds(this)
         bubble = FloatingBubble(this, ::beginDictation, ::finishDictation, ::prime, ::discardPrime, ::snooze,
-            switchLanguage = { if (MicService.running.value?.switchLanguage() == true) Models.selected(this) else null }) {
+            switchLanguage = {
+                val mic = MicService.running.value
+                if (mic?.switchLanguage() == true) mic.activeLanguage() ?: Models.selected(this) else null
+            }) {
             if (session.active) {
                 cancelDictation()
                 sounds?.play(Cue.CANCEL)
@@ -256,13 +259,13 @@ class BubbleService : AccessibilityService() {
                 partialText = text
                 bubble?.recovery("Keep partial text?", "Insert partial transcript")
             } else insert(text)
-        }, ::cancelDictation, bubble?.captionListener()) {
+        }, ::cancelDictation, bubble?.captionListener(), {
             main.removeCallbacks(timeout)
             timedOut = false
             processing = true
             awaitingRecovery = true
             bubble?.processing()
-        }
+        }) { detected -> bubble?.showLanguage(detected) }
     }
 
     private fun finishDictation() {

@@ -28,8 +28,9 @@ internal class ShortcutBubble(
         }
     }
     private val bubble: FloatingBubble = FloatingBubble(context, start = ::record, finish = ::finish,
-        hostToken = token, switchLanguage = { if (engine.switchLanguage()) Models.selected(context) else null },
-        cancel = ::cancel)
+        hostToken = token, switchLanguage = {
+            if (engine.switchLanguage()) engine.activeLanguage() ?: Models.selected(context) else null
+        }, cancel = ::cancel)
     private val session = ShortcutSession(
         limit = RecordingLimit.selected(context),
         timer = timer,
@@ -63,7 +64,7 @@ internal class ShortcutBubble(
         sounds.play(Cue.START)
         session.begin()
         engine.dictateRecoverable(bubble::level, session::onResult, { cancel() },
-            bubble.captionListener(), session::onOverload)
+            bubble.captionListener(), session::onOverload) { detected -> bubble.showLanguage(detected) }
     }
 
     private fun deliver(text: String) {

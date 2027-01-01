@@ -25,4 +25,12 @@ class LanguageTest {
         assertEquals(12, Language.entries.count { it.matches("Arabic") })
         assertFalse(Language.EN.matches("Hindi"))
     }
+
+    @Test fun lidKeysCollapseDialectsExceptKurdishAndPinModelHash() {
+        assertEquals(Language.AR.lidKey, Language.AR_EG.lidKey)
+        assertNotEquals(Language.EN.lidKey, Language.AR_EG.lidKey)
+        assertNotEquals(Language.KU_KURMANJI.lidKey, Language.KU_SORANI.lidKey)
+        assertTrue(Models.lid.bytes > 0)
+        assertTrue(Models.lid.sha256.matches(Regex("[a-f0-9]{64}")))
+    }
 }

@@ -1,5 +1,16 @@
 # TinyFlow for desktop
 
+These experimental Linux and Windows ports track [TinyFlow v0.14.0 beta
+(Build 14)](https://github.com/apowaf/TinyFlow/releases/tag/v0.14.0-beta).
+Use the Control Center to enable live captions (off by default) and choose
+a recording limit: 5 minutes by default, 15 minutes, 30 minutes or Unlimited.
+Switching languages keeps the earlier speech and does not restart the timer.
+
+Captions are a preview. The recognizer may revise them before you finish.
+At the recording limit, the microphone stops without inserting anything.
+Confirm to use the final text or discard it. Neither port saves a transcript
+history.
+
 | Linux (GTK) | Windows (Win32 under Wine) |
 | --- | --- |
 | ![Linux Control Center with English and Bengali](linux/control-center.png) | ![Windows Control Center with English active](windows/control-center.png) |

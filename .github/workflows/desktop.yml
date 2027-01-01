@@ -16,7 +16,7 @@ jobs:
       matrix:
         platform: [linux, windows]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Check catalog and fetch pinned TinyASR
@@ -49,7 +49,7 @@ jobs:
           (cd desktop/linux && python3 -B -c 'import engine; engine.download("en", print)')
           desktop/windows/build.sh
           7z t desktop/windows/TinyFlow-Setup.exe
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: TinyFlow-${{ matrix.platform }}
           path: |
@@ -58,13 +58,54 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
-      - name: Run Windows tests under Wine
+      - name: Compile native Windows tests with the release toolchain
         if: matrix.platform == 'windows'
-        env:
-          WINEPREFIX: ${{ runner.temp }}/tinyflow-wine
-          WINEDEBUG: '-all'
+        working-directory: desktop/windows
         run: |
-          sudo apt-get install -y --no-install-recommends wine64 wine espeak-ng sox xvfb xauth
-          espeak-ng -w /tmp/voice.wav 'The quick brown fox jumps over the lazy dog. Today is a beautiful day.'
-          sox /tmp/voice.wav -r 16000 -c 1 -b 16 -e signed-integer -t raw /tmp/voice.pcm
-          xvfb-run -a desktop/windows/test-wine.sh /tmp/voice.pcm
+          cargo rustc --tests --release --locked --target x86_64-pc-windows-gnu \
+            --message-format=json -- -C "link-arg=-B$PWD/target/linker/" >target/tests.json
+          exe=$(python3 -c 'import json,sys; print(next(o["executable"] for o in map(json.loads,sys.stdin) if o.get("executable")))' <target/tests.json)
+          cp "$exe" target/TinyFlow-tests.exe
+      - uses: actions/upload-artifact@v6
+        if: matrix.platform == 'windows'
+        with:
+          name: windows-tests
+          path: desktop/windows/target/TinyFlow-tests.exe
+          if-no-files-found: error
+          retention-days: 1
+
+  windows-test:
+    needs: desktop
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: TinyFlow-windows
+          path: build/installer
+      - uses: actions/download-artifact@v7
+        with:
+          name: windows-tests
+          path: build/tests
+      - name: Install, verify bundled model recognition and uninstall
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installer = Get-ChildItem build/installer -Recurse -Filter TinyFlow-Setup.exe
+          $setup = Start-Process -FilePath $installer.FullName -ArgumentList '/S' -WindowStyle Hidden -PassThru -Wait
+          if ($setup.ExitCode -ne 0) { throw 'Installer failed' }
+          $app = Join-Path $env:LOCALAPPDATA 'Programs/TinyFlow'
+          try {
+            if (!(Test-Path "$app/TinyFlow.exe")) { throw 'Missing app' }
+            .\tools\New-TestSpeech.ps1
+            $env:TINYFLOW_PCM = (Resolve-Path 'app/build/test-audio/speech.pcm').Path
+            Copy-Item "$app/models" build/tests -Recurse
+            & .\build\tests\TinyFlow-tests.exe --nocapture --test-threads=1
+            if ($LASTEXITCODE -ne 0) { throw 'Windows tests failed' }
+          } finally {
+            $uninstall = Start-Process -FilePath "$app/Uninstall.exe" -ArgumentList '/S' -WindowStyle Hidden -PassThru -Wait
+            if ($uninstall.ExitCode -ne 0) { throw 'Uninstaller failed' }
+          }

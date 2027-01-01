@@ -132,10 +132,16 @@ private fun Home(
     var page by rememberSaveable { mutableIntStateOf(0) }
     var haptics by remember { mutableStateOf(placement.getBoolean(BubbleStyle.HAPTICS, true)) }
     val selected by Models.current.collectAsState()
-    val language = selected ?: Models.selected(context)
-    val pack = Models.pack(context, language)
+    val autoState by Models.currentAuto.collectAsState()
     val download by Models.download.collectAsState()
     val modelRevision by Models.invalidation.collectAsState()
+    LaunchedEffect(context) { Models.refresh(context) }
+    val language = selected ?: Models.selected(context)
+    val pack = Models.pack(context, language)
+    val auto = remember(autoState, modelRevision) {
+        Models.isAuto(context) && Models.canAuto(context) && Models.lidReady(context)
+    }
+    val autoLangs = remember(modelRevision) { Models.autoLanguages(context) }
     val recent by BubbleService.recent.collectAsState()
     val until by BubbleService.snoozeUntil.collectAsState()
     val snoozed = enabled && until != 0L
@@ -149,7 +155,7 @@ private fun Home(
         }
     }
     val downloading = download?.let { it.error == null } == true
-    val installed = remember(pack, modelRevision, download) { pack.ready }
+    val installed = remember(pack, auto, modelRevision, download) { Models.isReady(context) }
     val ready = mic && connected && installed
     val keyboardReady = mic && voiceIme && installed
     var picker by remember { mutableStateOf(false) }
@@ -224,7 +230,7 @@ private fun Home(
                                         fontWeight = FontWeight.SemiBold)
                                     Text(when {
                                         snoozed -> "Snoozed · $minutes min left"
-                                        enabled -> "On · ${language.label}"
+                                        enabled -> "On · ${if (auto) "Auto-detect" else language.label}"
                                         ready -> "Off · Ready to turn on"
                                         else -> "Off · Finish setup below"
                                     }, color = Color(0xffc8cac0), style = MaterialTheme.typography.bodyMedium)
@@ -255,7 +261,11 @@ private fun Home(
                             Column(Modifier.weight(1f)) {
                                 Text("Dictation language", style = MaterialTheme.typography.labelMedium,
                                     color = colors.onSurfaceVariant)
-                                Text(language.label, style = MaterialTheme.typography.titleLarge)
+                                Text(if (auto) "Auto-detect" else language.label, style = MaterialTheme.typography.titleLarge)
+                                if (auto) {
+                                    Text(autoLangs.joinToString(" · ") { it.label },
+                                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                                }
                             }
                             OutlinedButton(onClick = { tick(); picker = true }, enabled = !downloading) { Text("Change") }
                         }
@@ -263,7 +273,8 @@ private fun Home(
                         if (task != null && task.error == null) {
                             LinearProgressIndicator(progress = { task.percent / 100f },
                                 modifier = Modifier.padding(vertical = 12.dp).fillMaxWidth())
-                            Text("Installing ${task.language.label} · ${task.percent}%", style = MaterialTheme.typography.bodySmall)
+                            val targetLabel = if (task.autoDetect) "Auto-detect" else task.language.label
+                            Text("Installing $targetLabel · ${task.percent}%", style = MaterialTheme.typography.bodySmall)
                         } else if (!installed || task?.error != null) {
                             val requested = task?.language ?: language
                             Text(task?.error ?: "Download once from Hugging Face for offline use.",
@@ -271,12 +282,14 @@ private fun Home(
                                 color = if (task?.error != null) colors.error else colors.onSurfaceVariant)
                             OutlinedButton(onClick = {
                                 tick()
-                                Models.download(context, Models.pack(context, requested), task?.repairLegacy == true)
+                                if (task?.autoDetect == true) Models.downloadAuto(context)
+                                else Models.download(context, Models.pack(context, requested), task?.repairLegacy == true)
                             },
                                 modifier = Modifier.padding(top = 10.dp).fillMaxWidth()) {
-                                Text(if (task == null) "Download ${requested.label}" else "Retry ${requested.label}")
+                                val targetLabel = if (task?.autoDetect == true) "Auto-detect" else requested.label
+                                Text(if (task == null) "Download $targetLabel" else "Retry $targetLabel")
                             }
-                        } else if (pack.needsRepairOption) {
+                        } else if (!auto && pack.needsRepairOption) {
                             TextButton(onClick = { tick(); Models.download(context, pack, repairLegacy = true) }) {
                                 Text("Repair older language files")
                             }
@@ -399,12 +412,16 @@ private fun Home(
             }
         }
     }
-    if (picker) LanguagePicker(language, { picker = false }) { choice ->
+    if (picker) LanguagePicker(language, auto, { picker = false }, choose = { choice ->
         tick()
         val option = Models.pack(context, choice)
         if (option.ready) Models.select(context, choice) else Models.download(context, option)
         picker = false
-    }
+    }, onAuto = {
+        tick()
+        Models.downloadAuto(context)
+        picker = false
+    })
     if (limitPicker) AlertDialog(
         onDismissRequest = { limitPicker = false },
         title = { Text("Recording limit") },

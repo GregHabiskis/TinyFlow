@@ -141,6 +141,11 @@ internal enum class Language(val code: String, val label: String, pack: String) 
 
     val model = packs.getValue(pack)
     val shortCode get() = code.take(2).uppercase()
+    /** Acoustic identity used by TinyLID; Kurdish variants are distinct, other subtags share one base class. */
+    val lidKey: String get() = when (this) {
+        KU_KURMANJI, KU_SORANI -> code.lowercase()
+        else -> code.substringBefore('-').substringBefore('_').lowercase()
+    }
     val nativeName: String by lazy {
         val locale = java.util.Locale.forLanguageTag(code.substringBefore('-').substringBefore('_'))
         locale.getDisplayLanguage(locale)

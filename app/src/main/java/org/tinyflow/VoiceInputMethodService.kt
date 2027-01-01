@@ -59,7 +59,7 @@ class VoiceInputMethodService : InputMethodService() {
             val editor = currentInputConnection
             if (token == null || editor == null || !isEligible(info.inputType) || !unlocked() ||
                 checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED ||
-                !Models.pack(this).ready) {
+                !Models.isReady(this)) {
                 switchBack()
                 return@post
             }

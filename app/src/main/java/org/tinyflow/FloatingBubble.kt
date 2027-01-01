@@ -211,7 +211,7 @@ internal class FloatingBubble(
             switchLanguage()?.let { showLanguage(it) }
         }
     }
-    private fun showLanguage(selected: Language) {
+    internal fun showLanguage(selected: Language) {
         activeLanguage = selected
         language.text = selected.shortCode
         val available = Models.canCycle(context, selected)
@@ -515,7 +515,7 @@ internal class FloatingBubble(
 
     private fun layoutRecording() {
         val held = gesture.holding
-        if (!held) showLanguage(Models.selected(context))
+        if (!held) showLanguage(if (Models.isAuto(context)) activeLanguage else Models.selected(context))
         meter.layoutParams = LinearLayout.LayoutParams(
             if (held) LayoutParams.MATCH_PARENT else meterWidth, size
         ).apply { leftMargin = if (held) 0 else gap }

@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <jni.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "tinyasr.h"
+#include "tinylid.h"
 
 #define METHOD(name) JNICALL Java_org_tinyflow_TinyAsr_##name
 #define MODEL ((tinyasr_models *)(intptr_t)handle)
 #define SESSION ((tinyasr_session *)(intptr_t)handle)
+#define LID ((TinylidModel *)(intptr_t)handle)
 
 static void fail(JNIEnv *env, const char *reason) {
     if (!(*env)->ExceptionCheck(env)) {
@@ -76,5 +80,87 @@ JNIEXPORT void METHOD(end)(JNIEnv *env, jobject obj, jlong handle) {
 }
 
 JNIEXPORT void METHOD(unload)(JNIEnv *env, jobject obj, jlong handle) {
+    if (!handle) return;
     tinyasr_free(MODEL);
+}
+
+static unsigned char *read_all(const char *path, size_t *len) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return NULL; }
+    long size = ftell(f);
+    if (size <= 0 || fseek(f, 0, SEEK_SET) != 0) { fclose(f); return NULL; }
+    unsigned char *buf = malloc((size_t)size);
+    if (!buf) { fclose(f); return NULL; }
+    size_t n = fread(buf, 1, (size_t)size, f);
+    fclose(f);
+    if (n != (size_t)size) { free(buf); return NULL; }
+    *len = n;
+    return buf;
+}
+
+JNIEXPORT jlong METHOD(lidLoad)(JNIEnv *env, jobject obj, jstring model, jstring vad) {
+    const char *mp = (*env)->GetStringUTFChars(env, model, NULL);
+    const char *vp = mp ? (*env)->GetStringUTFChars(env, vad, NULL) : NULL;
+    size_t mlen = 0, vlen = 0;
+    unsigned char *mb = mp ? read_all(mp, &mlen) : NULL;
+    unsigned char *vb = vp ? read_all(vp, &vlen) : NULL;
+    TinylidModel *lid = NULL;
+    if (mb && vb) {
+        lid = tinylid_load(mb, mlen);
+        if (lid && tinylid_set_vad(lid, vb, vlen) != 0) {
+            tinylid_free(lid);
+            lid = NULL;
+        }
+    }
+    free(mb);
+    free(vb);
+    if (mp) (*env)->ReleaseStringUTFChars(env, model, mp);
+    if (vp) (*env)->ReleaseStringUTFChars(env, vad, vp);
+    if (!lid) fail(env, "Could not load language detector");
+    else tinylid_set_threads(lid, 2);
+    return (jlong)(intptr_t)lid;
+}
+
+JNIEXPORT void METHOD(lidUnload)(JNIEnv *env, jobject obj, jlong handle) {
+    if (!handle) return;
+    tinylid_free(LID);
+}
+
+JNIEXPORT jstring METHOD(lidDetect)(JNIEnv *env, jobject obj, jlong handle, jshortArray pcm, jint n, jstring candidates) {
+    if (!handle || n <= 0 || !(*env)->GetArrayLength(env, pcm)) return (*env)->NewStringUTF(env, "");
+    jsize available = (*env)->GetArrayLength(env, pcm);
+    jint count = n < available ? n : available;
+    if (count > 480000) count = 480000; // TinyLID accepts at most 30 s at 16 kHz.
+    float *samples = malloc((size_t)count * sizeof(float));
+    if (!samples) {
+        fail(env, "Out of memory");
+        return NULL;
+    }
+    const char *cand = (*env)->GetStringUTFChars(env, candidates, NULL);
+    if (!cand) {
+        free(samples);
+        return NULL;
+    }
+    jshort chunk[1600];
+    for (jint done = 0; done < count; ) {
+        jint take = count - done;
+        if (take > 1600) take = 1600;
+        (*env)->GetShortArrayRegion(env, pcm, done, take, chunk);
+        if ((*env)->ExceptionCheck(env)) {
+            free(samples);
+            (*env)->ReleaseStringUTFChars(env, candidates, cand);
+            return NULL;
+        }
+        for (jint i = 0; i < take; i++) samples[done + i] = chunk[i] / 32768.0f;
+        done += take;
+    }
+    char lang[64];
+    float p = 0;
+    int r = tinylid_detect(LID, samples, (size_t)count, cand, lang, sizeof lang, &p);
+    free(samples);
+    (*env)->ReleaseStringUTFChars(env, candidates, cand);
+    char out[128];
+    if (r == 1) snprintf(out, sizeof out, "%s|%.4f", lang, p); else out[0] = 0;
+    return (*env)->NewStringUTF(env, out);
 }

@@ -1,0 +1,70 @@
+name: Build desktop packages
+on:
+  workflow_dispatch:
+  push:
+    branches: ['release/v*']
+    paths: ['desktop/**', '.github/workflows/desktop.yml']
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [linux, windows]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check catalog and fetch pinned TinyASR
+        run: |
+          python3 desktop/linux/generate_catalog.py --check
+          git init -q build/tinyasr
+          git -C build/tinyasr sparse-checkout set src include
+          git -C build/tinyasr fetch --depth=1 --filter=blob:none https://github.com/dkaraush/tinyasr.git c2e03f26442ab2e4b9e14c3919a85eede2f86d84
+          git -C build/tinyasr checkout --detach FETCH_HEAD
+      - name: Build and test the Linux AppImage
+        if: matrix.platform == 'linux'
+        run: |
+          docker run --rm -v "$PWD:/workspace" -w /workspace archlinux:base-devel bash -euc '
+            pacman -Syu --noconfirm --needed git rust python python-gobject python-cairo gtk3 gtk-layer-shell wtype libpulse licenses dbus squashfs-tools librsvg
+            git config --global --add safe.directory /workspace/build/tinyasr
+            export APPIMAGE_EXTRACT_AND_RUN=1
+            cd desktop/linux
+            ./build.sh
+            python3 -B -m unittest discover -v
+            ./TinyFlow-x86_64.AppImage --appimage-extract >/dev/null
+            test -x squashfs-root/usr/bin/tinyflow
+            test -s squashfs-root/usr/share/tinyflow/libtinyasr.so
+          '
+      - name: Build the Windows installer with offline English
+        if: matrix.platform == 'windows'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64-posix nsis p7zip-full
+          rustup target add x86_64-pc-windows-gnu
+          (cd desktop/linux && python3 -B -c 'import engine; engine.download("en", print)')
+          desktop/windows/build.sh
+          7z t desktop/windows/TinyFlow-Setup.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TinyFlow-${{ matrix.platform }}
+          path: |
+            desktop/linux/TinyFlow-x86_64.AppImage
+            desktop/windows/TinyFlow-Setup.exe
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+      - name: Run Windows tests under Wine
+        if: matrix.platform == 'windows'
+        env:
+          WINEPREFIX: ${{ runner.temp }}/tinyflow-wine
+          WINEDEBUG: '-all'
+        run: |
+          sudo apt-get install -y --no-install-recommends wine64 wine espeak-ng sox xvfb xauth
+          espeak-ng -w /tmp/voice.wav 'The quick brown fox jumps over the lazy dog. Today is a beautiful day.'
+          sox /tmp/voice.wav -r 16000 -c 1 -b 16 -e signed-integer -t raw /tmp/voice.pcm
+          xvfb-run -a desktop/windows/test-wine.sh /tmp/voice.pcm

@@ -2,8 +2,8 @@
 1 ICON "tinyflow.ico"
 1 24 "app.manifest"
 1 VERSIONINFO
- FILEVERSION 0,14,0,14
- PRODUCTVERSION 0,14,0,14
+ FILEVERSION 0,15,0,15
+ PRODUCTVERSION 0,15,0,15
  FILEOS 0x40004
  FILETYPE 1
 BEGIN
@@ -12,9 +12,9 @@ BEGIN
   BLOCK "040904B0"
   BEGIN
    VALUE "FileDescription", "TinyFlow offline dictation"
-   VALUE "FileVersion", "0.14.0.14"
+   VALUE "FileVersion", "0.15.0.15"
    VALUE "ProductName", "TinyFlow"
-   VALUE "ProductVersion", "0.14.0"
+   VALUE "ProductVersion", "0.15.0"
   END
  END
  BLOCK "VarFileInfo"

@@ -11,11 +11,11 @@ InstallDir "$LOCALAPPDATA\Programs\TinyFlow"
 RequestExecutionLevel user
 SetCompressor zlib
 ManifestSupportedOS all
-VIProductVersion "0.14.0.14"
+VIProductVersion "0.15.0.15"
 VIAddVersionKey "ProductName" "TinyFlow"
 VIAddVersionKey "FileDescription" "TinyFlow Setup"
-VIAddVersionKey "FileVersion" "0.14.0.14"
-VIAddVersionKey "ProductVersion" "0.14.0"
+VIAddVersionKey "FileVersion" "0.15.0.15"
+VIAddVersionKey "ProductVersion" "0.15.0"
 VIAddVersionKey "LegalCopyright" "TinyFlow contributors · GPL-3.0-or-later"
 !define MUI_ICON "tinyflow.ico"
 !define MUI_UNICON "tinyflow.ico"
@@ -67,7 +67,7 @@ Section "TinyFlow"
     WriteRegStr HKCU "${RUN}" "TinyFlow" '"$INSTDIR\TinyFlow.exe" --tray'
   ${EndIf}
   WriteRegStr HKCU "${ARP}" "DisplayName" "TinyFlow"
-  WriteRegStr HKCU "${ARP}" "DisplayVersion" "0.14.0"
+  WriteRegStr HKCU "${ARP}" "DisplayVersion" "0.15.0"
   WriteRegStr HKCU "${ARP}" "DisplayIcon" "$INSTDIR\TinyFlow.exe"
   WriteRegStr HKCU "${ARP}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${ARP}" "UninstallString" '"$INSTDIR\Uninstall.exe"'

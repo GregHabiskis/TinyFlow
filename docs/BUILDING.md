@@ -13,6 +13,19 @@ Set `ANDROID_HOME` (or `sdk.dir` in untracked `local.properties`). Set `ANDROID_
 
 ## Build
 
+### Release options
+
+**TinyFlow** (`org.tinyflow`) includes the optional persistent bubble. **TinyFlow Lite** (`org.tinyflow.lite`) excludes accessibility and persistent bubble services for on-demand dictation. Neither accepts external speech recognition requests. Because the package IDs differ, existing Smaller (`org.tinyflow`) users must install TinyFlow Lite separately; settings and downloaded models will not automatically transfer. Installing only one build at a time is recommended to avoid duplicate dictation options. See the [feature comparison](../README.md#which-build-should-i-use).
+
+| Build | Gradle tasks | Unsigned output under `app/build/outputs/apk/` | Signed filename |
+| --- | --- | --- | --- |
+| TinyFlow | `:app:assembleRelease :app:lintRelease` | `release/app-release-unsigned.apk` | `TinyFlow.apk` |
+| TinyFlow Lite | `:app:assembleLite :app:lintLite` | `lite/app-lite-unsigned.apk` | `TinyFlow-Lite.apk` |
+
+Run the tasks with `sh gradlew` on Linux/macOS or `.\gradlew.bat` on Windows. Sign the APK before installing or distributing it. Updates require the same signing key as the installed app. The debug build uses the TinyFlow feature set.
+
+### Development build
+
 ```powershell
 rustup target add aarch64-linux-android
 cargo install cargo-ndk --version 4.1.2 --locked
@@ -58,13 +71,20 @@ adb uninstall org.tinyflow.test
 - `GestureWindowTest` sends touch events to an isolated `FloatingBubble` backed by a simulated `WindowManager` without touching the microphone or other apps.
 - `BubbleTest` is an optional end-to-end test that requires an unlocked device, visible software keyboard, and an active TinyFlow accessibility service binding.
 
+### Long-session checks
+
+On a phone, test the keyboard mic and tile separately. Speak for more than five minutes, pause, change languages, then confirm. Check that the first and last sentences survive and that cancelling leaves the field or clipboard unchanged. Repeat with a second shortcut while recording; it must not take over. Locking the device or moving to a different editor must invalidate the result.
+
+For 15-, 30- and 60-minute runs, record `adb shell dumpsys meminfo org.tinyflow` before recording and at each interval. Time the delay from confirming to seeing the text. Include natural pauses and a stretch of continuous speech. The JVM tests simulate audio frames, not device memory, microphone timing or native recognition speed.
+
 ## Architecture Overview
 
 | Area | Files |
 | :--- | :--- |
 | Native JNI & ASR wrapper | `app/src/main/cpp/tinyflow.c`, `TinyAsr.kt` |
 | Model catalog & verified downloads | `Language.kt`, `Models.kt` |
-| Audio capture & inference service | `MicService.kt` |
+| Audio capture & inference | `DictationEngine.kt`, `MicService.kt` |
+| Keyboard, tile and result delivery | `VoiceInputMethodService.kt`, `DictationTileService.kt`, `DictateActivity.kt`, `ShortcutBubble.kt`, `RecordingLimit.kt`, `TranscriptDelivery.kt` |
 | Accessibility overlay & session guard | `BubbleService.kt`, `Session.kt`, `ShakeDetector.kt` |
 | Floating bubble view & gestures | `FloatingBubble.kt`, `BubbleGesture.kt`, `BubbleStyle.kt`, `InteractionSounds.kt` |
 | App UI (Jetpack Compose) | `MainActivity.kt`, `Appearance.kt`, `Guide.kt`, `LanguagePicker.kt` |

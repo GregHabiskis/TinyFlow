@@ -140,6 +140,7 @@ internal enum class Language(val code: String, val label: String, pack: String) 
     VI("vi", "Vietnamese", "vi");
 
     val model = packs.getValue(pack)
+    val shortCode get() = code.take(2).uppercase()
     val nativeName: String by lazy {
         val locale = java.util.Locale.forLanguageTag(code.substringBefore('-').substringBefore('_'))
         locale.getDisplayLanguage(locale)
@@ -149,4 +150,11 @@ internal enum class Language(val code: String, val label: String, pack: String) 
         val q = query.trim()
         return label.contains(q, true) || code.equals(q, true) || nativeName.contains(q, true)
     }
+}
+
+internal fun nextLanguage(active: Language, chosen: List<Language>, ready: List<Language>): Language? {
+    if (active !in ready) return null
+    val options = chosen.filter { it in ready }.distinctBy { it.shortCode }
+    val index = options.indexOf(active)
+    return if (index < 0 || options.size < 2) null else options[(index + 1) % options.size]
 }

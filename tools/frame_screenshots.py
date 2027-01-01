@@ -159,8 +159,31 @@ def main(argv: list[str]) -> int:
         return 1
 
     single_file_out = len(files) == 1 and args.out.suffix.lower() == ".png"
-    for src_path in files:
-        dst_path = args.out if single_file_out else (args.out / f"{src_path.stem}.png")
+    outputs = [args.out if single_file_out else args.out / f"{src.stem}.png" for src in files]
+
+    def path_keys(path: Path) -> set[tuple]:
+        keys = {("path", path.resolve())}
+        try:
+            stat = path.stat()
+        except FileNotFoundError:
+            pass
+        else:
+            keys.add(("inode", stat.st_dev, stat.st_ino))
+        return keys
+
+    source_keys = set().union(*(path_keys(src) for src in files))
+    output_keys: set[tuple] = set()
+    for dst in outputs:
+        keys = path_keys(dst)
+        if keys & output_keys:
+            print(f"Duplicate output path: {dst}", file=sys.stderr)
+            return 1
+        if keys & source_keys:
+            print(f"Output would overwrite a source: {dst}", file=sys.stderr)
+            return 1
+        output_keys.update(keys)
+
+    for src_path, dst_path in zip(files, outputs):
         dst_path.parent.mkdir(parents=True, exist_ok=True)
         with Image.open(src_path) as im:
             framed = frame_screenshot(im, screen_width=args.width, punch_hole=args.camera)

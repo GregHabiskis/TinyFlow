@@ -99,10 +99,12 @@ Tools like **Wispr Flow** proved how effortless voice-first typing can feel — 
 
 ### Highlights
 
-- **Keep your keyboard** — A lightweight floating bubble appears only when a text field is focused, instead of replacing your keyboard.
+- **Keep your keyboard** — Use the keyboard mic or Quick Settings to bring up floating controls when you need them.
 - **Automatic punctuation & formatting** — On-device voice activity detection (`Silero VAD`) and punctuation/capitalization (`TinyPar`) produce clean text ready to send.
-- **Fast & fluid gestures** — Hold to talk, tap or slide inward to lock hands-free mode, drag down to cancel, or snooze for 10 minutes with shake-to-wake.
+- **Persistent bubble (TinyFlow only)** — Hold to talk, tap or slide inward for hands-free mode, drag down to cancel, or snooze for 10 minutes with shake-to-wake.
 - **Deeply customizable** — Tune idle & recording colors independently (presets or any hex code), background opacity, bubble size, side gap, edge snapping, haptics, and sound cues.
+- **HeliBoard mic button** — Enable *TinyFlow Voice Input* in Android's keyboard settings and keep HeliBoard as your default. Its microphone opens TinyFlow's floating bubble. Confirm to insert at the cursor and return to HeliBoard.
+- **Quick Settings** — Add the TinyFlow tile and tap it to dictate with the same floating bubble. Confirm to copy the transcript, or cancel to leave the clipboard unchanged.
 
 ---
 
@@ -110,19 +112,52 @@ Tools like **Wispr Flow** proved how effortless voice-first typing can feel — 
 
 Grab the latest **Beta APK** from [**GitHub Releases**](https://github.com/apowaf/TinyFlow/releases).
 
+### Which build should I use?
+
+Both **TinyFlow** (`org.tinyflow`) and **TinyFlow Lite** (`org.tinyflow.lite`) are available for download. **TinyFlow** is intended for users who want the optional persistent bubble. **TinyFlow Lite** is intended for users who prefer on-demand dictation without accessibility access or persistent bubble services.
+
+Because the two builds use different Android package IDs, they can technically be installed side by side without conflicts. However, installing **only one build at a time** is recommended—having both installed is unnecessary and can create duplicate keyboard microphone and Quick Settings tile entries.
+
+If you previously installed the **Smaller** build (`org.tinyflow`), you will need to install **TinyFlow Lite** (`org.tinyflow.lite`) as a separate app. Settings and downloaded language models will not automatically transfer from `org.tinyflow`.
+
+| Feature | TinyFlow (`TinyFlow.apk`) | TinyFlow Lite (`TinyFlow-Lite.apk`) |
+| :--- | :---: | :---: |
+| Android package ID | `org.tinyflow` | `org.tinyflow.lite` |
+| Offline speech recognition | Yes | Yes |
+| HeliBoard microphone | Yes | Yes |
+| Quick Settings tile | Yes | Yes |
+| On-demand floating controls | Yes | Yes |
+| Mid-recording language switching | Yes | Yes |
+| Configurable recording duration | Yes | Yes |
+| Unlimited recording option | Yes | Yes |
+| Try dictation without accessibility | Yes | Yes |
+| Transcript recovery | Yes | Yes |
+| Persistent floating bubble | Optional | No |
+| Hold-to-record | Yes | No |
+| Snooze and shake-to-wake | Yes | No |
+| Accessibility service | Yes | No |
+| Microphone foreground service | Yes | No |
+| Notification permission | Optional | No |
+| External speech recognition requests | No | No |
+
 ### Quick Start
 
 1. **Install the APK** on an `arm64-v8a` device running **Android 13 or newer**.
-2. **Choose a language** — Open TinyFlow, tap **Change**, search from 94 options, and download your pack once for offline use (~30–39 MiB).
-3. **Grant permissions** — Allow microphone access and enable the **TinyFlow** accessibility service in Android Settings *(the accessibility shortcut isn't needed)*.
-4. **Turn on bubble** — Focus any text field with your keyboard open and start dictating.
+2. **Choose a language** — Open the app, tap **Change**, search from 94 options, and download your pack once for offline use (~30–39 MiB).
+3. **Allow microphone access.** Use the keyboard shortcut or Quick Settings tile without enabling accessibility.
+4. **Optional persistent bubble (TinyFlow only)** — Enable the TinyFlow accessibility service and turn on the bubble to show it automatically over eligible text fields.
 
-> [!TIP]
-> **Sideloading on Android 13+:** Android may restrict accessibility services for sideloaded APKs. If the toggle is grayed out in Accessibility Settings, open **App info → ⋮ (top right) → Allow restricted settings** first, then return to Accessibility Settings.
+Select each language you want to use with **Change**. The two-letter switch becomes available when at least two selected languages are installed. Downloading a shared model does not automatically add its other languages.
+
+**Recording limit:** Keyboard mic and Quick Settings recordings default to **5 minutes** and can be set to **5 minutes**, **15 minutes**, **30 minutes**, or **Unlimited** under **Recording limit** on Main. Switching languages does not reset the timer. When a limit is reached, microphone capture stops and TinyFlow finishes processing the audio already captured, then displays **Recording limit reached** so you can confirm or discard the transcript. Nothing is automatically inserted or copied.
+
+If the phone cannot keep up, recording stops and **Keep partial text?** lets you accept or discard the portion it decoded. If the keyboard reports that insertion failed, **Copy instead?** offers to copy that text. Nothing is copied by that prompt until you confirm.
 
 ---
 
 ## Gestures & Controls
+
+In either build, tap **✓** to insert text from the keyboard mic or copy it from Quick Settings. Tap **×** to discard. The gestures below apply to **TinyFlow**'s optional persistent bubble.
 
 | Goal | Gesture |
 | :--- | :--- |
@@ -135,6 +170,10 @@ Grab the latest **Beta APK** from [**GitHub Releases**](https://github.com/apowa
 ---
 
 ## Privacy & Safety
+
+Both builds need microphone access for dictation and internet access for model downloads. **TinyFlow Lite** does not monitor which text fields are focused through Android accessibility. Neither build accepts speech recognition requests from other apps.
+
+Keyboard dictation inserts the transcript as-is without reading text around the cursor. Quick Settings copies confirmed text to the system clipboard; marking it sensitive hides previews on supported systems but does not make it private storage.
 
 - **Zero audio retention** — Audio is captured as 16 kHz mono PCM16 in memory only, streamed through a bounded queue to TinyASR, and immediately discarded. Touching the bubble pre-primes audio so early syllables aren't clipped; dragging immediately discards that buffer before decoding.
 - **Minimal accessibility scope** — The accessibility service checks window bounds, focused editor metadata, and the active input connection strictly to position the bubble and insert text. It never requests view node trees or reads surrounding text, skips password and non-text fields, and cancels immediately if focus changes or the screen locks.
@@ -153,7 +192,7 @@ TinyFlow is built on top of open-source speech recognition software and publicly
 | **Silero VAD (`silero_vad.onnx`)** | Bundled in [TelegramMessenger/TinyASR](https://huggingface.co/TelegramMessenger/TinyASR/tree/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models) | On-device voice activity detection | [Apache-2.0](app/src/main/assets/TinyASR-LICENSE.txt) |
 | **TinyPar (`tinypar.tpar`)** | Bundled in [TelegramMessenger/TinyASR](https://huggingface.co/TelegramMessenger/TinyASR/tree/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models) | Automatic punctuation, capitalization, and paragraph reflow | [Apache-2.0](app/src/main/assets/TinyASR-LICENSE.txt) |
 
-- **Verified downloads:** No model weights are committed to this repository or bundled in the APK. Packs download on demand over HTTPS from the pinned Hugging Face revision and are verified against pinned byte sizes and SHA-256 checksums before decompression into private `noBackupFilesDir` storage.
+- **Verified downloads:** Packs download on demand over HTTPS from the pinned Hugging Face revision. TinyFlow checks the archive size and SHA-256 before decompression, then stores a checksum of the installed file to detect later damage. If an older pack has no installed checksum, **Repair older language files** downloads verified replacements without deleting the current files first.
 - **No cloud inference:** Once a language pack is downloaded, dictation works completely offline with zero network calls.
 
 ---

@@ -13,6 +13,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.res.painterResource
@@ -28,7 +30,8 @@ internal fun Segment(items: List<String>, selected: Int, onChange: (Int) -> Unit
     Row(Modifier.fillMaxWidth().background(colors.onSurface.copy(alpha = .07f), CircleShape).padding(4.dp)) {
         items.forEachIndexed { i, name ->
             val on = selected == i
-            Box(Modifier.weight(1f).background(if (on) colors.surface else Color.Transparent, CircleShape)
+            Box(Modifier.weight(1f).clip(CircleShape)
+                .background(if (on) colors.surface else Color.Transparent)
                 .selectable(on, role = Role.Tab) { if (!on) onChange(i) }
                 .heightIn(min = 44.dp).padding(6.dp), contentAlignment = Alignment.Center) {
                 Text(name, style = MaterialTheme.typography.labelLarge,
@@ -44,7 +47,7 @@ private val palette = linkedMapOf("Black" to 0x000000, "White" to 0xFFFFFF, "Mos
 
 @Composable
 internal fun Appearance(prefs: SharedPreferences, tick: () -> Unit, feedback: @Composable () -> Unit) {
-    var controls by rememberSaveable { mutableStateOf(false) }
+    var controls by rememberSaveable { mutableStateOf(BuildConfig.LITE_BUILD) }
     var size by remember { mutableIntStateOf(prefs.getInt(FloatingBubble.SIZE, 52)) }
     var sideGap by remember { mutableIntStateOf(prefs.getInt(FloatingBubble.SIDE_GAP, FloatingBubble.DEFAULT_GAP)) }
     val right = prefs.getFloat("screenX", if (prefs.getBoolean("right", true)) .97f else .03f) >= .5f
@@ -73,19 +76,23 @@ internal fun Appearance(prefs: SharedPreferences, tick: () -> Unit, feedback: @C
                 size = 52
                 sideGap = FloatingBubble.DEFAULT_GAP
                 prefs.edit {
-                    remove(BubbleStyle.BUBBLE)
+                    if (!BuildConfig.LITE_BUILD) remove(BubbleStyle.BUBBLE)
                     remove(BubbleStyle.CONTROLS)
-                    remove(BubbleStyle.ALPHA)
+                    if (!BuildConfig.LITE_BUILD) {
+                        remove(BubbleStyle.ALPHA)
+                        remove(FloatingBubble.OPACITY)
+                        remove(FloatingBubble.SIZE)
+                        remove(FloatingBubble.SIDE_GAP)
+                    }
                     remove(BubbleStyle.CONTROL_ALPHA)
-                    remove(FloatingBubble.OPACITY)
-                    remove(FloatingBubble.SIZE)
-                    remove(FloatingBubble.SIDE_GAP)
                 }
                 tick()
             }) { Text("Reset look") }
         }
-        Preview(size, idle, opacity, live, recordingOpacity, right)
-        Segment(listOf("Bubble", "Recording"), if (controls) 1 else 0) { controls = it == 1; tick() }
+        Preview(size, idle, opacity, live, recordingOpacity, right, if (BuildConfig.LITE_BUILD) 1 else null)
+        if (!BuildConfig.LITE_BUILD) {
+            Segment(listOf("Bubble", "Recording"), if (controls) 1 else 0) { controls = it == 1; tick() }
+        }
         Surface(shape = RoundedCornerShape(24.dp)) {
             Column(Modifier.padding(18.dp)) {
                 if (!controls) {
@@ -171,6 +178,7 @@ private fun Adjust(name: String, value: Int, unit: String, range: IntRange, step
 internal fun Preview(diameter: Int, idle: Int, opacity: Int, live: Int, recordingOpacity: Int, right: Boolean, mode: Int? = null) {
     val fill = Color(BubbleStyle.fill(live, recordingOpacity))
     val ink = Color(BubbleStyle.ink(live))
+    val language = Models.selected(LocalContext.current).shortCode
     Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xffb8d5c9),
         Color(0xff8997aa), Color(0xff394556))), RoundedCornerShape(24.dp)).padding(vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -181,9 +189,14 @@ internal fun Preview(diameter: Int, idle: Int, opacity: Int, live: Int, recordin
                     tint = if (BubbleStyle.ink(idle) == android.graphics.Color.BLACK) Color.Black else Color.Unspecified)
             }
         }
-        if (mode == null || mode == 1) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (mode == null || mode == 1) Row(Modifier.padding(horizontal = 10.dp)
+            .horizontalScroll(rememberScrollState()).width(272.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Icon(painterResource(R.drawable.ic_cancel), null, Modifier.size(52.dp).background(fill, CircleShape)
                 .padding(14.dp), tint = ink)
+            Box(Modifier.size(52.dp).background(fill, CircleShape),
+                contentAlignment = Alignment.Center) {
+                Text(language, color = ink, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+            }
             Canvas(Modifier.size(98.dp, 52.dp).background(fill, CircleShape)) {
                 listOf(2,5,10,6,13,9,4,8,4,2).forEachIndexed { i, h ->
                     val x = 14.dp.toPx() + (i + 1) * (size.width - 28.dp.toPx()) / 11f

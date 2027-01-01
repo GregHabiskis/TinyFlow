@@ -31,7 +31,7 @@
 </div>
 
 > [!NOTE]
-> TinyFlow is currently available for **Android (64-bit ARM, Android 13+)**. **PC support (Windows, macOS, Linux) is coming very soon.**
+> TinyFlow is available for **Android (64-bit ARM, Android 13+)**. Experimental [Linux and Windows builds](#desktop-builds-experimental) are available from source.
 
 ---
 
@@ -156,6 +156,30 @@ Turn on **Appearance → Live captions** in either build to preview speech above
 If the phone cannot keep up, recording stops and **Keep partial text?** lets you accept or discard the portion it decoded. If the keyboard reports that insertion failed, **Copy instead?** offers to copy that text. Nothing is copied by that prompt until you confirm.
 
 ---
+
+## Desktop builds (experimental)
+
+| Platform | Build | Getting started |
+| :--- | :--- | :--- |
+| Linux x86-64, Niri / Wayland | `TinyFlow-x86_64.AppImage` | [Linux guide](desktop/linux/README.md) |
+| Windows 10/11 x64 | `TinyFlow-Setup.exe` with English included | [Windows guide](desktop/windows/README.md) |
+
+Use the dictation shortcut (default **Alt+Space**) to start speaking and
+press it again to insert the transcript. The floating controls let you
+cancel or switch languages mid-sentence.
+
+Both desktop ports follow **v0.14.0 beta (Build 14)**. In the Control Center,
+turn on live captions to preview words while you speak, or change the
+five-minute recording limit to 15 minutes, 30 minutes or Unlimited. At the
+limit, recording stops and you decide whether to keep or discard the text.
+See [desktop build instructions](desktop/README.md) for both ports.
+
+**Linux memory use:** In a paired speech test before the Build 14 update, TinyFlow returned to **8.4 MiB**
+of proportional RAM after dictation, down from **128.2 MiB** before optimization.
+In a separate idle snapshot, TinyFlow used **10.03 MiB** of proportional RAM
+plus swap versus **510.35 MiB** for Hex. Uptime and usage differed, and most
+of Hex's memory was swapped out. [Measurements and trade-offs](desktop/linux/README.md#10-mib-at-idle-including-swap)
+apply to Linux only.
 
 ## Gestures & Controls
 

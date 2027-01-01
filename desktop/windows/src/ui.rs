@@ -36,7 +36,8 @@ unsafe extern "system" {
 }
 
 const ACTION: u32 = WM_APP + 10;
-const CENTER_STYLE: u32 = WS_POPUP | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
+// The branded header owns the only close button, including under DWM.
+const CENTER_STYLE: u32 = WS_POPUP | WS_CLIPCHILDREN;
 const CENTER_EX: u32 = WS_EX_APPWINDOW | WS_EX_CONTROLPARENT;
 const OVERLAY_EX: u32 = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
 const WIDTH: i32 = 457;
@@ -1384,6 +1385,19 @@ impl Overlay {
 unsafe extern "system" fn center_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     if let Some(state) = state::<Center>(hwnd, msg, l) {
         match msg {
+            WM_NCHITTEST => {
+                let mut point = POINT {
+                    x: l as i16 as i32,
+                    y: (l >> 16) as i16 as i32,
+                };
+                ScreenToClient(hwnd, &mut point);
+                let dpi = state.dpi.get();
+                if (0..px(80, dpi)).contains(&point.y)
+                    && (0..px(control_rect(CLOSE).left, dpi)).contains(&point.x)
+                {
+                    return HTCAPTION as LRESULT;
+                }
+            }
             WM_CLOSE => {
                 state.close_popup(false);
                 ShowWindow(hwnd, SW_HIDE);

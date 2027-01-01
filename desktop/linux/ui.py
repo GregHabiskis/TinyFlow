@@ -17,9 +17,10 @@ CSS = b'''
 window { background: #101110; color: #f6f6f1; }
 headerbar { background: #101110; color: #f6f6f1; border: none; box-shadow: none; }
 window.bubble-window { background: transparent; }
-.root { padding: 24px; background: #101110; }
-.title { font-size: 24px; font-weight: 800; letter-spacing: -0.6px; }
-.subtitle, .muted { color: #bcbeb6; font-size: 12px; }
+.root { padding: 18px 24px 24px; background: #101110; }
+.center-heading { padding: 24px 24px 0; background: #101110; border: none; box-shadow: none; }
+.center-title { font-size: 24px; font-weight: 800; letter-spacing: -0.6px; }
+.muted { color: #bcbeb6; font-size: 12px; }
 .section { font-weight: 700; font-size: 14px; }
 .card { background: #242522; border-radius: 16px; padding: 14px; }
 .row { padding: 8px 0; }
@@ -110,7 +111,7 @@ class UI:
         self._ensure_style()
         self.window = Gtk.Window(title='TinyFlow')
         self.window.set_icon_from_file(str(Path(__file__).with_name('tinyflow.svg')))
-        self.window.set_default_size(390, 590)
+        self.window.set_default_size(390, -1)
         self.window.set_resizable(False)
         self.window.connect('delete-event', self._close)
         self.window.connect('hide', self._hidden)
@@ -122,11 +123,13 @@ class UI:
             str(Path(__file__).with_name('tinyflow.svg')), 40, 40, True))
         heading.pack_start(logo, False, False, 0)
         names = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        names.pack_start(_label('TinyFlow', 'title'), False, False, 0)
-        names.pack_start(_label('Offline dictation', 'subtitle'), False, False, 0)
+        names.pack_start(_label('TinyFlow', 'center-title'), False, False, 0)
+        names.pack_start(_label('Offline dictation', 'muted'), False, False, 0)
         heading.pack_start(names, True, True, 0)
         heading.pack_end(_button('×', self.window.hide, 'flat'), False, False, 0)
-        root.pack_start(heading, False, False, 0)
+        # Use the branded header instead of a second compositor/GTK title bar.
+        heading.get_style_context().add_class('center-heading')
+        self.window.set_titlebar(heading)
 
         root.pack_start(_label('Language models', 'section'), False, False, 0)
         self.model_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)

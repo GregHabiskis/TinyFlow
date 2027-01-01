@@ -41,7 +41,8 @@ const CENTER_STYLE: u32 = WS_POPUP | WS_CLIPCHILDREN;
 const CENTER_EX: u32 = WS_EX_APPWINDOW | WS_EX_CONTROLPARENT;
 const OVERLAY_EX: u32 = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
 const WIDTH: i32 = 457;
-const HEIGHT: i32 = 602;
+const HEIGHT: i32 = 580;
+const ROW_SAVING: i32 = 46;
 const PILL_W: i32 = 238;
 const PILL_H: i32 = 52;
 const PANEL_W: i32 = 392;
@@ -388,18 +389,19 @@ impl Drop for Ui {
     }
 }
 
-fn control_rect(id: usize) -> RECT {
+fn control_rect(id: usize, compact: bool) -> RECT {
+    let shift = if compact { ROW_SAVING } else { 0 };
     match id {
         BACK => rect(345, 133, 30, 26),
         NEXT => rect(389, 133, 30, 26),
-        SELECT | 4 => rect(38, 168 + 56 * ((id - SELECT) / 2) as i32, 339, 39),
-        REMOVE | 5 => rect(381, 168 + 56 * ((id - REMOVE) / 2) as i32, 38, 39),
-        PICKER => rect(38, 279, 238, 38),
-        ADD => rect(284, 279, 135, 38),
-        AUTO => rect(38, 359, 381, 30),
-        CAPTIONS => rect(38, 393, 381, 30),
-        LIMIT => rect(296, 431, 123, 38),
-        QUIT => rect(309, 542, 124, 38),
+        SELECT | 4 => rect(38, 164 + 46 * ((id - SELECT) / 2) as i32, 339, 39),
+        REMOVE | 5 => rect(381, 164 + 46 * ((id - REMOVE) / 2) as i32, 38, 39),
+        PICKER => rect(38, 257 - shift, 190, 38),
+        ADD => rect(236, 257 - shift, 183, 38),
+        AUTO => rect(38, 337 - shift, 381, 30),
+        CAPTIONS => rect(38, 371 - shift, 381, 30),
+        LIMIT => rect(286, 409 - shift, 133, 38),
+        QUIT => rect(309, 520 - shift, 124, 38),
         CLOSE => rect(393, 29, 40, 36),
         _ => rect(0, 0, 0, 0),
     }
@@ -478,17 +480,7 @@ impl Center {
             font(dpi, 14, 700),
             font(dpi, 25, 800),
         ]);
-        for id in 0..OPTIONS {
-            let r = control_rect(id);
-            MoveWindow(
-                self.child(id),
-                px(r.left, dpi),
-                px(r.top, dpi),
-                px(r.right - r.left, dpi),
-                px(r.bottom - r.top, dpi),
-                1,
-            );
-        }
+        self.position_controls(dpi);
         let options = self.child(OPTIONS);
         SendMessageW(options, WM_SETFONT, self.fonts.get()[1] as usize, 0);
         SendMessageW(
@@ -503,6 +495,25 @@ impl Center {
         InvalidateRect(hwnd, null(), 0);
     }
 
+    fn compact(&self) -> bool {
+        self.rows.borrow().len() < VISIBLE_ROWS
+    }
+
+    unsafe fn position_controls(&self, dpi: u32) {
+        let compact = self.compact();
+        for id in 0..OPTIONS {
+            let r = control_rect(id, compact);
+            MoveWindow(
+                self.child(id),
+                px(r.left, dpi),
+                px(r.top, dpi),
+                px(r.right - r.left, dpi),
+                px(r.bottom - r.top, dpi),
+                1,
+            );
+        }
+    }
+
     fn picker_code(&self) -> Option<String> {
         let index = *self.choices.borrow().get(self.picker_row.get())?;
         Some(self.model.borrow().languages.get(index)?.0.clone())
@@ -511,6 +522,7 @@ impl Center {
     unsafe fn sync(&self, hwnd: HWND, rebuild: bool, previous: Option<&str>) {
         if rebuild {
             self.close_popup(true);
+            let was_compact = self.compact();
             let model = self.model.borrow();
             let rows: Vec<_> = model
                 .selected
@@ -534,6 +546,21 @@ impl Center {
             );
             *self.rows.borrow_mut() = rows;
             *self.choices.borrow_mut() = choices;
+            drop(model);
+            if was_compact != self.compact() || IsWindowVisible(hwnd) == 0 {
+                let dpi = self.dpi.get();
+                let height = HEIGHT - if self.compact() { ROW_SAVING } else { 0 };
+                SetWindowPos(
+                    hwnd,
+                    null_mut(),
+                    0,
+                    0,
+                    px(WIDTH, dpi),
+                    px(height, dpi),
+                    SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+                self.position_controls(dpi);
+            }
         }
         let (auto, captions, busy, limit) = {
             let m = self.model.borrow();
@@ -674,10 +701,20 @@ impl Center {
                 SendMessageW(options, LB_ADDSTRING, 0, wide(&label).as_ptr() as isize);
             }
         }
-        let anchor = control_rect(id);
-        let rows = count.min(8);
+        let anchor = control_rect(id, self.compact());
+        let rows = count.min(5);
         let height = rows as i32 * px(OPTION_HEIGHT, dpi);
-        let width = px((anchor.right - anchor.left).max(140), dpi);
+        let dc = GetDC(options);
+        let mut width = px((anchor.right - anchor.left).max(140), dpi);
+        if !dc.is_null() {
+            for row in 0..count {
+                if let Some(label) = self.option_label(id, row) {
+                    width = width.max(text_width(dc, &label, self.fonts.get()[1]) + px(54, dpi));
+                }
+            }
+            ReleaseDC(options, dc);
+        }
+        width = width.min(px(381, dpi));
         let x = px(
             if id == LIMIT {
                 anchor.right
@@ -687,13 +724,14 @@ impl Center {
             dpi,
         ) - if id == LIMIT { width } else { 0 };
         let below = px(anchor.bottom + 5, dpi);
-        let y = if below + height > px(HEIGHT - 14, dpi) {
+        let center_height = HEIGHT - if self.compact() { ROW_SAVING } else { 0 };
+        let y = if below + height > px(center_height - 14, dpi) {
             px(anchor.top - 5, dpi) - height
         } else {
             below
         };
         SetWindowPos(options, HWND_TOP, x, y, width, height, SWP_NOACTIVATE);
-        round_region(options, width, height, px(18, dpi));
+        round_region(options, width, height, px(28, dpi));
         let selected = self.option_selection(id);
         SendMessageW(options, LB_SETCURSEL, selected, 0);
         SendMessageW(
@@ -781,6 +819,11 @@ impl Center {
         let dpi = self.dpi.get();
         let model = self.model.borrow();
         let rows = self.rows.borrow();
+        let shift = if rows.len() < VISIBLE_ROWS {
+            ROW_SAVING
+        } else {
+            0
+        };
         let [small, regular, strong, heading] = self.fonts.get();
         paint(hwnd, |dc, bounds| {
             box_fill(dc, bounds, 0, BG);
@@ -814,7 +857,7 @@ impl Center {
                 WHITE,
                 SINGLE,
             );
-            fill(24, 124, 409, 207, 16, CARD);
+            fill(24, 124, 409, 185 - shift, 16, CARD);
             text(
                 dc,
                 "Selected languages",
@@ -827,7 +870,7 @@ impl Center {
                 text(
                     dc,
                     "Add a language to get started.",
-                    r(38, 167, 381, 41),
+                    r(38, 164, 381, 39),
                     regular,
                     MUTED,
                     SINGLE,
@@ -844,11 +887,11 @@ impl Center {
                     SINGLE | DT_CENTER,
                 );
             }
-            fill(24, 349, 409, 175, 16, CARD);
+            fill(24, 327 - shift, 409, 175, 16, CARD);
             text(
                 dc,
                 "Recording limit",
-                r(38, 431, 228, 38),
+                r(38, 409 - shift, 220, 38),
                 strong,
                 WHITE,
                 SINGLE,
@@ -856,7 +899,7 @@ impl Center {
             text(
                 dc,
                 "Start or finish dictation",
-                r(38, 481, 262, 29),
+                r(38, 459 - shift, 262, 29),
                 small,
                 MUTED,
                 SINGLE,
@@ -865,7 +908,7 @@ impl Center {
                 (text_width(dc, &model.shortcut, strong) + px(20, dpi)).min(px(198, dpi));
             let shortcut = rect(
                 px(419, dpi) - shortcut_width,
-                px(481, dpi),
+                px(459 - shift, dpi),
                 shortcut_width,
                 px(29, dpi),
             );
@@ -886,7 +929,7 @@ impl Center {
             text(
                 dc,
                 status,
-                r(24, 543, 274, 39),
+                r(24, 521 - shift, 274, 39),
                 small,
                 MUTED,
                 DT_WORDBREAK | DT_END_ELLIPSIS,
@@ -935,7 +978,7 @@ impl Center {
             _ => None,
         };
         if let Some(color) = surface {
-            box_fill(dc, bounds, px(20, dpi), color);
+            box_fill(dc, bounds, if id == LIMIT { h } else { px(20, dpi) }, color);
         }
         let ink = if id == ADD && !disabled {
             PILL
@@ -992,7 +1035,7 @@ impl Center {
                     ink,
                     SINGLE,
                 );
-                let x = if id == LIMIT { 103 } else { 218 };
+                let x = if id == LIMIT { 113 } else { 170 };
                 stroke(
                     dc,
                     &if open {
@@ -1110,7 +1153,7 @@ impl Center {
             box_fill(
                 dc,
                 inner,
-                px(14, dpi),
+                r.bottom - r.top - px(4, dpi),
                 if highlighted { HOVER } else { BUTTON },
             );
         }
@@ -1393,7 +1436,7 @@ unsafe extern "system" fn center_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                 ScreenToClient(hwnd, &mut point);
                 let dpi = state.dpi.get();
                 if (0..px(80, dpi)).contains(&point.y)
-                    && (0..px(control_rect(CLOSE).left, dpi)).contains(&point.x)
+                    && (0..px(control_rect(CLOSE, state.compact()).left, dpi)).contains(&point.x)
                 {
                     return HTCAPTION as LRESULT;
                 }

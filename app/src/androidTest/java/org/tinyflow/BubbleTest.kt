@@ -14,6 +14,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /** Only interacts with this process's own views. Never records audio or changes system settings. */
+@androidx.test.filters.SdkSuppress(minSdkVersion = 33)
 class BubbleTest {
     private val inst = InstrumentationRegistry.getInstrumentation()
 
@@ -50,7 +51,7 @@ class BubbleTest {
         val activity = inst.startActivitySync(Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         try {
-            awaitState("Accessibility service not connected") { BubbleService.connected.value }
+            awaitState("Accessibility service not connected") { BubbleState.connected.value }
             lateinit var field: EditText
             inst.runOnMainSync {
                 check(MicService.running.value == null)
@@ -85,7 +86,7 @@ class BubbleTest {
         } finally {
             inst.runOnMainSync {
                 if (MicService.running.value === fixture) MicService.running.value = null
-                BubbleService.clearRecent()
+                BubbleState.clearRecent()
                 activity.finish()
             }
         }

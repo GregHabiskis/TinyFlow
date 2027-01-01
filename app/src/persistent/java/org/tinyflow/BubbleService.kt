@@ -19,29 +19,20 @@ import android.view.accessibility.AccessibilityWindowInfo
 import android.view.inputmethod.EditorInfo
 import android.widget.Toast
 import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.MutableStateFlow
+import org.tinyflow.BubbleState.clearRecent
+import org.tinyflow.BubbleState.connected
+import org.tinyflow.BubbleState.persistentBusy
+import org.tinyflow.BubbleState.resumeBubble
+import org.tinyflow.BubbleState.snoozeUntil
 
+@androidx.annotation.RequiresApi(33)
 class BubbleService : AccessibilityService() {
-    companion object {
-        internal val snoozeUntil = MutableStateFlow(0L)
-        fun resumeBubble() { snoozeUntil.value = 0L }
-        val connected = MutableStateFlow(false)
-        // Keep shortcut launches out until processing and any recovery prompt are done.
-        internal var persistentBusy = false
-            private set
-        // Some custom editors ignore commitText, which has no success return value.
-        val recent = MutableStateFlow<String?>(null)
-        private val expiry = Handler(Looper.getMainLooper())
-        private val forget = Runnable { recent.value = null }
+    private companion object {
         private const val CONFIG_GRACE_MS = 3500L
         private const val EDITOR_GRACE_MS = 800L
         private const val REBIND_GRACE_MS = 2500L
         private const val TARGET_GRACE_MS = 2000L
         private const val INSERT_GRACE_MS = 1200L
-        fun clearRecent() {
-            expiry.removeCallbacks(forget)
-            recent.value = null
-        }
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -528,12 +519,6 @@ class BubbleService : AccessibilityService() {
         if (!timedOut) sounds?.play(Cue.ACCEPT)
     }
 
-    private fun saveRecent(text: String) {
-        recent.value = text
-        expiry.removeCallbacks(forget)
-        expiry.postDelayed(forget, 120_000)
-    }
-
     private fun insert(text: String) {
         if (!processing) return
         pendingInsert = text
@@ -550,7 +535,7 @@ class BubbleService : AccessibilityService() {
         main.removeCallbacks(insertRetry)
         cancelDictation()
         if (text.isNotBlank()) {
-            saveRecent(text)
+            BubbleState.rememberRecent(text)
             toast("Editor changed. Copy your transcript from TinyFlow.")
         } else {
             toast("Editor changed. Nothing inserted.")
@@ -598,16 +583,12 @@ class BubbleService : AccessibilityService() {
         when {
             text.isBlank() -> toast(if (outcome == Confirmation.REJECT) "Editor changed. Nothing inserted."
                 else "No speech detected. Try again.")
-            outcome == Confirmation.REJECT -> {
-                saveRecent(text)
-                toast("Editor changed. Copy your transcript from TinyFlow.")
-            }
-            outcome == Confirmation.MANUAL_RECOVERY -> {
-                saveRecent(text)
+            outcome != Confirmation.INSERT -> {
+                BubbleState.rememberRecent(text)
                 toast("Editor changed. Copy your transcript from TinyFlow.")
             }
             else -> {
-                saveRecent(text)
+                BubbleState.rememberRecent(text)
                 if (timedOut) {
                     toast("Five-minute limit reached. Copy your text from TinyFlow within two minutes.")
                     return

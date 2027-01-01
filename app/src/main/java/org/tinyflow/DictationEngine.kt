@@ -56,7 +56,7 @@ internal object DictationHost {
     val active = MutableStateFlow(false)
 
     // All launch decisions run on the main thread, before hiding another host.
-    fun busy() = active.value || DictationGate.shared.isHeld || BubbleService.persistentBusy
+    fun busy() = active.value || DictationGate.shared.isHeld || BubbleState.persistentBusy
 }
 
 /** One producer per touch. The final queue slot is reserved for EOF, even on overload. */

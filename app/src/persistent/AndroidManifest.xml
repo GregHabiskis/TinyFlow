@@ -1,11 +1,14 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <!-- Lint checks the microphone service against this manifest before merging. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <application>
-        <service android:name=".BubbleService" android:exported="true"
+        <!-- The enabled resource is false below API 33; lint cannot infer its version qualifier. -->
+        <service android:name=".BubbleService" android:exported="true" tools:targetApi="33"
+            android:enabled="@bool/persistent_bubble_supported"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />
@@ -13,6 +16,7 @@
             <meta-data android:name="android.accessibilityservice" android:resource="@xml/bubble_service" />
         </service>
         <service android:name=".MicService" android:exported="false"
+            android:enabled="@bool/persistent_bubble_supported"
             android:foregroundServiceType="microphone" />
     </application>
 </manifest>

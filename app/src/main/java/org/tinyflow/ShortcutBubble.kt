@@ -12,7 +12,8 @@ internal class ShortcutBubble(
     context: Context,
     token: IBinder,
     private val onResult: (String, Boolean) -> Delivery,
-    private val onCancel: () -> Unit
+    private val onCancel: () -> Unit,
+    copiesToClipboard: Boolean = false
 ) : AutoCloseable {
     private val engine = DictationEngine(context)
     private val sounds = InteractionSounds(context)
@@ -30,7 +31,7 @@ internal class ShortcutBubble(
     private val bubble: FloatingBubble = FloatingBubble(context, start = ::record, finish = ::finish,
         hostToken = token, switchLanguage = {
             if (engine.switchLanguage()) engine.activeLanguage() ?: Models.selected(context) else null
-        }, cancel = ::cancel)
+        }, copiesToClipboard = copiesToClipboard, cancel = ::cancel)
     private val session = ShortcutSession(
         limit = RecordingLimit.selected(context),
         timer = timer,
@@ -59,7 +60,7 @@ internal class ShortcutBubble(
 
     private fun record() {
         if (closed) return
-        BubbleService.clearRecent()
+        BubbleState.clearRecent()
         bubble.listening(true)
         sounds.play(Cue.START)
         session.begin()

@@ -15,6 +15,8 @@ Set `ANDROID_HOME` (or `sdk.dir` in untracked `local.properties`). Set `ANDROID_
 
 ### Release options
 
+Both builds require 64-bit ARM and Android 9 (API 28) or later. Gradle uses the same minimum for the app, Rust and JNI. On Android 9–12L, verify that neither build requests accessibility access or shows persistent bubble settings. Check keyboard return after both confirmation and cancellation, and test the Quick Settings tile with the keyboard open and closed.
+
 **TinyFlow** (`org.tinyflow`) includes the optional persistent bubble. **TinyFlow Lite** (`org.tinyflow.lite`) excludes accessibility and persistent bubble services for on-demand dictation. Neither accepts external speech recognition requests. Because the package IDs differ, existing Smaller (`org.tinyflow`) users must install TinyFlow Lite separately; settings and downloaded models will not automatically transfer. Installing only one build at a time is recommended to avoid duplicate dictation options. See the [feature comparison](../README.md#which-build-should-i-use).
 
 | Build | Gradle tasks | Unsigned output under `app/build/outputs/apk/` | Signed filename |
@@ -52,7 +54,7 @@ The Gradle task `compileTinyAsr` (automatically invoked before `preBuild`) spars
 
 Covers editor eligibility, single-use sessions, gesture state machine, edge snapping & free placement, Unicode & paragraph replacement, shake detection, language catalog integrity, and model checksum verification.
 
-### On-Device Instrumentation Tests (ARM64 Android 13+)
+### On-Device Instrumentation Tests (ARM64 Android 9+)
 
 These tests run on a connected `arm64-v8a` device and verify real offline decoding and overlay touch gestures:
 
@@ -61,6 +63,7 @@ These tests run on a connected `arm64-v8a` device and verify real offline decodi
 .\gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb shell am instrument -w -e class 'org.tinyflow.ServiceCompatibilityTest' org.tinyflow.test/androidx.test.runner.AndroidJUnitRunner
 adb shell am instrument -w -e class 'org.tinyflow.OfflineTest#installEnglish' org.tinyflow.test/androidx.test.runner.AndroidJUnitRunner
 adb shell am instrument -w -e class 'org.tinyflow.OfflineTest#decodeOffline' org.tinyflow.test/androidx.test.runner.AndroidJUnitRunner
 adb shell am instrument -w -e class 'org.tinyflow.GestureWindowTest' org.tinyflow.test/androidx.test.runner.AndroidJUnitRunner
@@ -68,8 +71,9 @@ adb uninstall org.tinyflow.test
 ```
 
 - `tools/New-TestSpeech.ps1` generates a 16 kHz mono signed little-endian PCM16 fixture at `app/build/test-audio/speech.pcm` using Windows SAPI (`"The quick brown fox jumps over the lazy dog. Today is a beautiful day."`). On Linux/macOS, supply an equivalent PCM16 clip at that path before building the test APK.
-- `GestureWindowTest` sends touch events to an isolated `FloatingBubble` backed by a simulated `WindowManager` without touching the microphone or other apps.
-- `BubbleTest` is an optional end-to-end test that requires an unlocked device, visible software keyboard, and an active TinyFlow accessibility service binding.
+- `ServiceCompatibilityTest` checks the installed full app's two persistent services through Android's package manager. Run it on both sides of the Android 13 cutoff.
+- `GestureWindowTest` (Android 11+) checks the Quick Settings copy label and sends touch events to an isolated `FloatingBubble` backed by a simulated `WindowManager` without touching the microphone or other apps.
+- `BubbleTest` (Android 13+) is an optional end-to-end test that requires an unlocked device, visible software keyboard, and an active TinyFlow accessibility service binding.
 
 ### Long-session checks
 

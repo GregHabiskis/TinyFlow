@@ -44,7 +44,7 @@ class MicService : Service() {
     override fun onBind(intent: Intent?) = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == STOP || !BubbleService.connected.value) {
+        if (android.os.Build.VERSION.SDK_INT < 33 || intent?.action == STOP || !BubbleState.connected.value) {
             stopSelf()
             return START_NOT_STICKY
         }

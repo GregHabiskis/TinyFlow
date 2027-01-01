@@ -2,6 +2,7 @@
 package org.tinyflow
 
 import android.content.SharedPreferences
+import android.os.Build
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -9,27 +10,37 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun Guide(prefs: SharedPreferences, tick: () -> Unit) {
     var mode by rememberSaveable { mutableIntStateOf(0) }
     val colors = MaterialTheme.colorScheme
-    if (BuildConfig.LITE_BUILD) {
+    if (!persistentBubbleAvailable) {
+        val appName = stringResource(R.string.app_name)
+        val voiceInputName = stringResource(R.string.voice_input_method)
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text("Using TinyFlow Lite", style = MaterialTheme.typography.headlineSmall)
+            Text("Using $appName", style = MaterialTheme.typography.headlineSmall)
+            if (!BuildConfig.LITE_BUILD) {
+                Text("The persistent bubble requires Android 13 or later. Use keyboard mic or Quick Settings on this device.",
+                    color = colors.onSurfaceVariant)
+            }
             Text("On Main, download a language and allow microphone access. Your speech is processed on this device.",
                 color = colors.onSurfaceVariant)
             Text("Keyboard mic", style = MaterialTheme.typography.titleMedium)
-            Text("Enable TinyFlow Lite Voice Input in Android's keyboard settings. Keep your usual keyboard as the default. In a compatible keyboard such as HeliBoard, tap the microphone, speak, then confirm to insert your words or cancel to discard them.",
+            Text("Enable $voiceInputName in Android's keyboard settings. Keep your usual keyboard as the default. In a compatible keyboard such as HeliBoard, tap the microphone, speak, then confirm to insert your words or cancel to discard them.",
                 color = colors.onSurfaceVariant)
             Text("Change languages", style = MaterialTheme.typography.titleMedium)
             Text("Choose languages on Main with Change. While recording, tap the language code beside the waveform to switch languages. Words already spoken are kept.",
                 color = colors.onSurfaceVariant)
             Text("Quick Settings", style = MaterialTheme.typography.titleMedium)
-            Text("Open Quick Settings, edit your tiles, and add TinyFlow Lite. Tap the tile, speak, then confirm to copy your words and paste them where you need them.",
+            Text("Open Quick Settings, edit your tiles, and add $appName. Tap the tile, speak, then confirm to copy your words and paste them where you need them.",
                 color = colors.onSurfaceVariant)
+            if (Build.VERSION.SDK_INT == 28) {
+                Text(stringResource(R.string.android_9_clipboard_warning), color = colors.onSurface)
+            }
             Text("Neither option needs accessibility access.", color = colors.onSurfaceVariant)
             Spacer(Modifier.height(16.dp))
         }

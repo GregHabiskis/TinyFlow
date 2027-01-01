@@ -53,6 +53,45 @@ class SessionTest {
         assertFalse(test.confirm(initial))
     }
 
+    @Test fun unchangedEditorSurvivesLayoutChange() {
+        val test = Session()
+        test.start(initial)
+        test.retarget(initial.copy())
+        assertTrue(test.isVerified)
+        assertEquals(Confirmation.INSERT, test.confirmDelivery(initial))
+        assertEquals(Confirmation.REJECT, test.confirmDelivery(initial))
+    }
+
+    @Test fun reusedComposerNeedsManualRecoveryAcrossEditorChanges() {
+        for (id in listOf(42, 0, -1)) {
+            val chat = initial.copy(inputType = 1, fieldId = id, fieldName = "composer", imeAction = 4)
+            assertFalse(chat.sameEditor(chat.copy(fieldId = 43)))
+            assertFalse(chat.sameEditor(chat.copy(fieldName = "other")))
+            assertFalse(chat.sameEditor(chat.copy(imeAction = 6)))
+            assertFalse(chat.sameEditor(chat.copy(app = "other")))
+            for (next in listOf(chat.copy(generation = 9L), chat.copy(windowId = 7),
+                    chat.copy(displayId = 1), chat.copy(generation = 9L, windowId = 7, displayId = 1))) {
+                val test = Session()
+                test.start(chat)
+                assertTrue(chat.sameEditor(next))
+                test.retarget(next)
+                assertTrue(test.active)
+                assertFalse(test.isVerified)
+                assertEquals(Confirmation.MANUAL_RECOVERY, test.confirmDelivery(next))
+                assertEquals(Confirmation.REJECT, test.confirmDelivery(next))
+            }
+        }
+    }
+
+    @Test fun unverifiedRetargetStaysManualRecoveryEvenAfterReturningToOriginal() {
+        val test = Session()
+        test.start(initial)
+        test.retarget(initial.copy(generation = 5L))
+        test.retarget(initial)
+        test.retarget(initial)
+        assertEquals(Confirmation.MANUAL_RECOVERY, test.confirmDelivery(initial))
+    }
+
     @Test fun arbitraryDropPointSurvivesSavedFractionRoundTrip() {
         for (left in listOf(0, 79, 143, 257, 321, 348)) {
             for (top in listOf(0, 81, 410, 681, 748)) {

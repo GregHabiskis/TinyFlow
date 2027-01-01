@@ -117,7 +117,7 @@ private fun Home(
     openKeyboardSettings: () -> Unit, copy: (String) -> Unit
 ) {
     var consent by remember { mutableStateOf(false) }
-    var draft by remember { mutableStateOf("") }
+    var draft by rememberSaveable { mutableStateOf("") }
     val context = LocalContext.current
     val placement = remember(context) { FloatingBubble.preferences(context) }
     var snap by remember { mutableStateOf(placement.getBoolean(FloatingBubble.SNAP, true)) }
